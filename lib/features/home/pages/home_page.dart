@@ -92,6 +92,7 @@ import '../widgets/scroll_nav_buttons.dart';
 import '../widgets/message_list_view.dart';
 import '../widgets/chat_input_section.dart';
 import '../widgets/conversation_system_prompt_button.dart';
+import '../widgets/conversation_system_prompt_editor.dart';
 import '../widgets/chat_input_overlay_layout.dart';
 import '../widgets/chat_selection_app_bar.dart';
 import '../widgets/chat_selection_action_bar.dart';
@@ -1529,16 +1530,7 @@ class _HomePageState extends State<HomePage>
     required EdgeInsetsGeometry dividerPadding,
   }) {
     final assistant = context.watch<AssistantProvider>().currentAssistant;
-    final promptFooter =
-        assistant?.allowConversationSystemPrompt == true &&
-            !_controller.isCurrentConversationLoading &&
-            !_controller.selecting
-        ? ConversationSystemPromptButton(
-            assistantId: assistant!.id,
-            conversationId: _controller.currentConversation?.id,
-            backgroundImageActive: _assistantBackgroundActive(context),
-          )
-        : null;
+    final Widget? promptFooter = null; // 简星：入口只在输入框的对话设置里
     final conversationId = _controller.currentConversation?.id;
     // Tasks mutate in place, so retain the fields that affect timeline layout
     // as values rather than selecting only the task's identity.
@@ -1914,6 +1906,17 @@ class _HomePageState extends State<HomePage>
       ),
       onToggleLearningMode: _openInstructionInjectionPopover,
       onOpenWorldBook: _openWorldBookPopover,
+      onOpenConversationSettings: () async {
+        final assistant = context.read<AssistantProvider>().currentAssistant;
+        final id = await ensureConversationId(
+          context,
+          conversationId: _controller.currentConversation?.id,
+          assistantId: assistant?.id,
+        );
+        if (id == null || !context.mounted) return;
+        _controller.dismissKeyboard();
+        await editConversationSettings(context, conversationId: id);
+      },
       onLongPressLearning: _showLearningPromptSheet,
       onClearContext: _clearContextWithNotice,
       onCompressContext: _handleDesktopCompressContext,
