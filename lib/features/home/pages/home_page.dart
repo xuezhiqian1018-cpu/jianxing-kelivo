@@ -104,7 +104,7 @@ import '../controllers/scroll_controller.dart' as scroll_ctrl;
 import 'home_mobile_layout.dart';
 import 'home_desktop_layout.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
-import '../../core/models/conversation_prompt_settings.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
 
 enum HomeSurface { chat, creation }
 
