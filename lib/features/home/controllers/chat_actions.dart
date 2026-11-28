@@ -62,6 +62,7 @@ import 'home_view_model.dart';
 import 'latest_wins_checkpoint_writer.dart';
 import 'streaming_tool_events.dart';
 import 'stream_controller.dart' as stream_ctrl;
+import '../../../core/models/conversation_prompt_settings.dart';
 
 final class _BarrierStreamSubscription<T> implements StreamSubscription<T> {
   _BarrierStreamSubscription(this._delegate, this._cancelWithBarrier);
@@ -1521,8 +1522,17 @@ class ChatActions {
     Assistant? assistant,
     Conversation conversation,
   ) {
+    // 简星 v8：会话级上下文上限覆盖助手值
+    final _sess = ConversationPromptSettings.fromExtras(conversation.extras);
+    Assistant? _effective = assistant;
+    if (_sess.contextMessageSize != null && assistant != null) {
+      _effective = assistant.copyWith(
+        contextMessageSize: _sess.contextMessageSize,
+        limitContextMessages: true,
+      );
+    }
     return resolveContextReadLimit(
-      assistant: assistant,
+      assistant: _effective,
       resolvePersistedCount: () =>
           chatService.resolveMessageCount(conversation.id),
     );
