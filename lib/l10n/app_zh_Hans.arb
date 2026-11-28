@@ -1158,7 +1158,7 @@
   "sideDrawerDateYesterday": "昨天",
   "sideDrawerDateShortPattern": "M月d日",
   "sideDrawerDateFullPattern": "yyyy年M月d日",
-  "sideDrawerSearchHint": "搜索当前助手",
+  "sideDrawerSearchHint": "搜索对话",
   "sideDrawerSearchAssistantsHint": "搜索助手",
   "sideDrawerTopicSearchModeLabel": "话题模式",
   "sideDrawerGlobalSearchModeLabel": "全局模式",
