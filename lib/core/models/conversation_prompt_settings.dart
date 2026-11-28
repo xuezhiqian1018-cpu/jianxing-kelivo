@@ -1,18 +1,35 @@
 import 'assistant.dart';
 
 /// Prompt overrides owned by a conversation, persisted in its Drift extras.
+/// 简星 v8：所有对话设置字段都存会话 extras，实现每个窗口独立生效。
 class ConversationPromptSettings {
   static const systemPromptKey = 'prompt.system';
   static const instructionIdsKey = 'prompt.instructionIds';
   static const worldBookIdsKey = 'prompt.worldBookIds';
   static const userSettingKey = 'prompt.userSetting';
   static const bracketInstructionKey = 'prompt.bracketInstruction';
+  // 简星 v8：对话设置里的模型参数与背景，null = 跟随助手/全局，非 null = 本窗口覆盖
+  static const temperatureKey = 'prompt.temperature';
+  static const topPKey = 'prompt.topP';
+  static const maxTokensKey = 'prompt.maxTokens';
+  static const streamOutputKey = 'prompt.streamOutput';
+  static const contextMessageSizeKey = 'prompt.contextMessageSize';
+  static const backgroundImageKey = 'prompt.backgroundImage';
+  static const backgroundOpacityKey = 'prompt.backgroundOpacity';
 
   final String systemPrompt;
   final List<String> instructionIds;
   final List<String> worldBookIds;
   final String userSetting;
   final String bracketInstruction;
+  // null 表示不覆盖，使用助手/全局值
+  final double? temperature;
+  final double? topP;
+  final int? maxTokens;
+  final bool? streamOutput;
+  final int? contextMessageSize;
+  final String? backgroundImage;
+  final double? backgroundOpacity;
 
   const ConversationPromptSettings({
     this.systemPrompt = '',
@@ -20,12 +37,43 @@ class ConversationPromptSettings {
     this.worldBookIds = const [],
     this.userSetting = '',
     this.bracketInstruction = '',
+    this.temperature,
+    this.topP,
+    this.maxTokens,
+    this.streamOutput,
+    this.contextMessageSize,
+    this.backgroundImage,
+    this.backgroundOpacity,
   });
 
   factory ConversationPromptSettings.fromExtras(Map<String, dynamic> extras) {
     List<String> ids(String key) {
       final raw = extras[key];
       return raw is List ? raw.whereType<String>().toSet().toList() : const [];
+    }
+
+    double? dbl(String key) {
+      final v = extras[key];
+      if (v is num) return v.toDouble();
+      if (v is String) return double.tryParse(v);
+      return null;
+    }
+
+    int? integer(String key) {
+      final v = extras[key];
+      if (v is num) return v.toInt();
+      if (v is String) return int.tryParse(v);
+      return null;
+    }
+
+    bool? boolean(String key) {
+      final v = extras[key];
+      if (v is bool) return v;
+      if (v is String) {
+        if (v == 'true') return true;
+        if (v == 'false') return false;
+      }
+      return null;
     }
 
     return ConversationPromptSettings(
@@ -36,6 +84,15 @@ class ConversationPromptSettings {
       worldBookIds: ids(worldBookIdsKey),
       userSetting: extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
       bracketInstruction: extras[bracketInstructionKey] is String ? extras[bracketInstructionKey] as String : '',
+      temperature: dbl(temperatureKey),
+      topP: dbl(topPKey),
+      maxTokens: integer(maxTokensKey),
+      streamOutput: boolean(streamOutputKey),
+      contextMessageSize: integer(contextMessageSizeKey),
+      backgroundImage: extras[backgroundImageKey] is String && (extras[backgroundImageKey] as String).isNotEmpty
+          ? extras[backgroundImageKey] as String
+          : null,
+      backgroundOpacity: dbl(backgroundOpacityKey),
     );
   }
 
@@ -47,7 +104,11 @@ class ConversationPromptSettings {
 
   Map<String, dynamic> applyTo(Map<String, dynamic> extras) {
     final next = Map<String, dynamic>.from(extras);
-    for (final key in [systemPromptKey, instructionIdsKey, worldBookIdsKey, userSettingKey, bracketInstructionKey]) {
+    for (final key in [
+      systemPromptKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
+      bracketInstructionKey, temperatureKey, topPKey, maxTokensKey,
+      streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
+    ]) {
       next.remove(key);
     }
     if (systemPrompt.isNotEmpty) next[systemPromptKey] = systemPrompt;
@@ -59,6 +120,28 @@ class ConversationPromptSettings {
     }
     if (userSetting.isNotEmpty) next[userSettingKey] = userSetting;
     if (bracketInstruction.isNotEmpty) next[bracketInstructionKey] = bracketInstruction;
+    if (temperature != null) next[temperatureKey] = temperature;
+    if (topP != null) next[topPKey] = topP;
+    if (maxTokens != null) next[maxTokensKey] = maxTokens;
+    if (streamOutput != null) next[streamOutputKey] = streamOutput;
+    if (contextMessageSize != null) next[contextMessageSizeKey] = contextMessageSize;
+    if (backgroundImage != null) next[backgroundImageKey] = backgroundImage;
+    if (backgroundOpacity != null) next[backgroundOpacityKey] = backgroundOpacity;
     return next;
+  }
+}
+
+
+/// 简星 v8：当前会话的会话级背景覆盖，由 HomePage 在构建时写入，背景层读取。
+class ConversationBackgroundOverride {
+  static String? imagePath;
+  static double? opacity;
+  static void set(String? path, double? op) {
+    imagePath = path;
+    opacity = op;
+  }
+  static void clear() {
+    imagePath = null;
+    opacity = null;
   }
 }
