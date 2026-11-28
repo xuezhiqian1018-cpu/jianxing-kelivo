@@ -1245,6 +1245,21 @@ class MessageGenerationService {
   }) {
     final bool ocrActive = settings.ocrActive;
 
+    // 简星 v8：会话级对话设置覆盖助手值（每个窗口独立生效）
+    final _conv = chatService.getConversation(assistantMessage.conversationId);
+    final _sess = ConversationPromptSettings.fromExtras(
+      _conv?.extras ?? const <String, dynamic>{},
+    );
+    Assistant? _effectiveAssistant = assistant;
+    if (assistant != null) {
+      _effectiveAssistant = assistant.copyWith(
+        temperature: _sess.temperature,
+        topP: _sess.topP,
+        maxTokens: _sess.maxTokens,
+        streamOutput: _sess.streamOutput,
+      );
+    }
+
     return stream_ctrl.GenerationContext(
       assistantMessage: assistantMessage,
       imageContext: prepared.imageContext
@@ -1260,7 +1275,7 @@ class MessageGenerationService {
           userImagePaths,
       providerKey: providerKey,
       modelId: modelId,
-      assistant: assistant,
+      assistant: _effectiveAssistant,
       settings: settings,
       config: settings.getProviderConfig(providerKey),
       toolDefs: prepared.toolDefs,
@@ -1277,7 +1292,7 @@ class MessageGenerationService {
       ),
       supportsReasoning: supportsReasoning,
       enableReasoning: enableReasoning,
-      streamOutput: assistant?.streamOutput ?? true,
+      streamOutput: _effectiveAssistant?.streamOutput ?? true,
       ocrActive: ocrActive,
       generateTitleOnFinish: generateTitleOnFinish,
       generationRunId: generationRunId,
