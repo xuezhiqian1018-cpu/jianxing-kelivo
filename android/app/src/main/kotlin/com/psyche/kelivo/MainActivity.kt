@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.content.Intent
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -203,6 +205,43 @@ class MainActivity : FlutterActivity() {
                 "freeBytes" -> result.success(usableBytesForAppData())
                 else -> result.notImplemented()
             }
+        }
+        // 简星：图标皮肤切换
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.icon_skin")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "switchIcon" -> {
+                        val skin = (call.arguments as? String) ?: "pink"
+                        applyIconSkin(skin)
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun applyIconSkin(skin: String) {
+        val pm = applicationContext.packageManager
+        val pkg = applicationContext.packageName
+        val names = mapOf(
+            "pink" to "IconAlias_Pink",
+            "blue" to "IconAlias_Blue",
+            "purple" to "IconAlias_Purple",
+            "slate" to "IconAlias_Slate",
+            "gold" to "IconAlias_Gold"
+        )
+        names.forEach { (key, alias) ->
+            val state = if (key == skin)
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            try {
+                pm.setComponentEnabledSetting(
+                    ComponentName(pkg, "$pkg.$alias"),
+                    state,
+                    PackageManager.DONT_KILL_APP
+                )
+            } catch (_: Exception) {}
         }
     }
 

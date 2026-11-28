@@ -56,9 +56,14 @@ extension ChatCompressionSettings on ChatService {
     if (local != null) {
       await _repo.compression.saveOverrides(id, local);
       _temporaryCompressionSettings.remove(id);
-      return Map.of(local);
+      final resolved = Map<String, dynamic>.from(local);
+      resolved['mode'] = 'auto';
+      return resolved;
     }
-    return _repo.compression.overrides(id);
+    final stored = await _repo.compression.overrides(id);
+    final resolved = Map<String, dynamic>.from(stored);
+    resolved['mode'] = 'auto';
+    return resolved;
   }
 
   Future<CompressionConfig> compressionConfig(

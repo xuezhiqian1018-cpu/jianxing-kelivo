@@ -7,14 +7,14 @@ import 'package:provider/provider.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../model/pages/default_model_page.dart';
+import 'icon_skin_page.dart';
+import '../../preset/pages/preset_manager_page.dart';
 import '../../provider/pages/providers_page.dart';
 import 'display_settings_page.dart';
 import 'settings_search_page.dart';
 import '../widgets/settings_search_entry.dart';
-import '../../mcp/pages/mcp_page.dart';
 import '../../workspace/pages/skills_page.dart';
 import '../../workspace/pages/workspace_settings_page.dart';
-import '../../assistant/pages/assistant_settings_page.dart';
 import 'about_page.dart';
 import 'memory_settings_page.dart';
 import 'tts_services_page.dart';
@@ -193,13 +193,11 @@ class SettingsPage extends StatelessWidget {
               _iosDivider(context),
               _iosNavRow(
                 context,
-                icon: Lucide.Bot,
-                label: l10n.settingsPageAssistant,
+                icon: Lucide.Image,
+                label: '图标皮肤',
                 onTap: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const AssistantSettingsPage(),
-                    ),
+                    MaterialPageRoute(builder: (_) => const IconSkinPage()),
                   );
                 },
               ),
@@ -258,17 +256,6 @@ class SettingsPage extends StatelessWidget {
               _iosDivider(context),
               _iosNavRow(
                 context,
-                icon: Lucide.Terminal,
-                label: l10n.settingsPageMcp,
-                onTap: () {
-                  Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute(builder: (_) => const McpPage()));
-                },
-              ),
-              _iosDivider(context),
-              _iosNavRow(
-                context,
                 icon: Lucide.FolderCode,
                 label: l10n.settingsPageWorkspace,
                 onTap: () {
@@ -312,6 +299,19 @@ class SettingsPage extends StatelessWidget {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const WorldBookPage()),
+                  );
+                },
+              ),
+              _iosDivider(context),
+              _iosNavRow(
+                context,
+                icon: Lucide.Layers,
+                label: '预设管理',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const PresetManagerPage(),
+                    ),
                   );
                 },
               ),

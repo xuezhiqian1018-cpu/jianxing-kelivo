@@ -338,14 +338,6 @@ class SettingsSearchIndex {
       );
     }
     add(
-      'assistant',
-      SettingsSearchDestination.assistant,
-      (l) => l.settingsPageAssistant,
-      page: true,
-      keywords:
-          'assistant system prompt temperature top p 人设 人設 系统提示词 系統提示詞 助手',
-    );
-    add(
       'providers',
       SettingsSearchDestination.providers,
       (l) => l.settingsPageProviders,
@@ -376,13 +368,6 @@ class SettingsSearchIndex {
       page: true,
       keywords:
           'tts asr stt speech voice audio recognition whisper 语音 語音 朗读 朗讀 识别 識別 声音 聲音 转文字',
-    );
-    add(
-      'mcp',
-      SettingsSearchDestination.mcp,
-      (l) => l.settingsPageMcp,
-      page: true,
-      keywords: 'mcp server tools sse stdio streamable 工具 服务器 伺服器',
     );
     add(
       'workspace',

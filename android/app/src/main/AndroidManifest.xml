@@ -65,10 +65,6 @@
               android:resource="@style/NormalTheme"
               />
             <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
@@ -156,6 +152,66 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+            <activity-alias
+            android:name=".IconAlias_Pink"
+            android:enabled=true
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_pink"
+            android:label="简星"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconAlias_Blue"
+            android:enabled=false
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_blue"
+            android:label="简星"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconAlias_Purple"
+            android:enabled=false
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_purple"
+            android:label="简星"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconAlias_Slate"
+            android:enabled=false
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_slate"
+            android:label="简星"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".IconAlias_Gold"
+            android:enabled=false
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gold"
+            android:label="简星"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

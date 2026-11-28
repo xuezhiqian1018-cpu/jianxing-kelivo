@@ -982,9 +982,12 @@ class SettingsProvider extends ChangeNotifier {
         CompressContextOptions.defaultMaxChars;
     final compressionDefaults = prefs.getString(_compressionDefaultsKey);
     if (compressionDefaults != null) {
-      _compressionDefaults = CompressionConfig.fromJson(
-        Map<String, dynamic>.from(jsonDecode(compressionDefaults) as Map),
+      final stored = Map<String, dynamic>.from(
+        jsonDecode(compressionDefaults) as Map,
       );
+      // 简星默认静默自动压缩，忽略旧版本遗留的 off 设置
+      stored['mode'] = 'auto';
+      _compressionDefaults = CompressionConfig.fromJson(stored);
     } else {
       _compressionDefaults = CompressionConfig(
         templateId: _compressPrompt == defaultCompressPrompt

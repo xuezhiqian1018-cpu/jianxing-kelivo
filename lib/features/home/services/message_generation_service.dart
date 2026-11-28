@@ -19,6 +19,7 @@ import '../../../core/models/chat_input_data.dart';
 import '../../../core/models/chat_message.dart';
 import '../../../core/models/message_part.dart';
 import '../../../core/models/conversation.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/models/model_spec.dart';
 import '../../../core/models/reasoning_request.dart';
 import '../../../core/models/skills_binding.dart';
@@ -34,6 +35,7 @@ import '../../../core/services/api/reasoning/reasoning_dialects.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../core/providers/workspace_provider.dart';
 import '../../../core/services/chat/chat_service.dart';
+import '../../../core/services/chat/bracket_instruction_parser.dart';
 import '../../../core/services/chat/document_text_extractor.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../core/services/logging/context_logger.dart';
@@ -999,6 +1001,29 @@ class MessageGenerationService {
     required String modelId,
     required String providerKey,
   }) async {
+    // 简星：把本轮括号内容解析后写入窗口设定（user设定持久 + 本轮指令）
+    final bracketParsed = BracketInstructionParser.parse(input.text.trim());
+    try {
+      await chatService.updateConversationExtras(conversationId, (extras) {
+        final settings = ConversationPromptSettings.fromExtras(extras);
+        final mergedSetting = BracketInstructionParser.mergeUserSetting(
+          settings.userSetting,
+          bracketParsed.userSetting,
+        );
+        final next = Map<String, dynamic>.from(extras);
+        if (mergedSetting.isNotEmpty) {
+          next[ConversationPromptSettings.userSettingKey] = mergedSetting;
+        }
+        // 本轮指令每轮覆盖：有则写，无则清，避免残留到下一轮
+        if (bracketParsed.instruction.isNotEmpty) {
+          next[ConversationPromptSettings.bracketInstructionKey] =
+              bracketParsed.instruction;
+        } else {
+          next.remove(ConversationPromptSettings.bracketInstructionKey);
+        }
+        return next;
+      });
+    } catch (_) {}
     final uiContext = _uiContext(input);
     final userParts = await buildPersistedUserMessageParts(
       input,
@@ -1113,10 +1138,12 @@ class MessageGenerationService {
       scope: AssistantRegexScope.user,
       target: AssistantRegexTransformTarget.persist,
     );
+    final rawText = input.text.trim();
+    final bracketParsed = BracketInstructionParser.parse(rawText);
+    final textToProcess = bracketParsed.visibleText;
     final processedUserText = input.quotes.isEmpty
-        ? transform(input.text.trim())
-        : input.text
-              .trim()
+        ? transform(textToProcess)
+        : textToProcess
               .split(quotePlaceholder)
               .map(transform)
               .join(quotePlaceholder);

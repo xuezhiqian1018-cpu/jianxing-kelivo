@@ -2093,9 +2093,22 @@ class MessageBuilderService {
     Conversation? conversation,
     DateTime? promptTime,
   }) {
-    final prompt = ConversationPromptSettings.fromExtras(
+    final convSettings = ConversationPromptSettings.fromExtras(
       conversation?.extras ?? const {},
-    ).effectiveSystemPrompt(assistant);
+    );
+    var prompt = convSettings.effectiveSystemPrompt(assistant);
+    // 简星：窗口级 user 设定 + 本轮括号指令，底层当指令注入
+    final extraInstructions = <String>[];
+    if (convSettings.userSetting.trim().isNotEmpty) {
+      extraInstructions.add('【用户设定】\n${convSettings.userSetting.trim()}');
+    }
+    if (convSettings.bracketInstruction.trim().isNotEmpty) {
+      extraInstructions.add('【本轮指令】\n${convSettings.bracketInstruction.trim()}');
+    }
+    if (extraInstructions.isNotEmpty) {
+      final addition = extraInstructions.join('\n\n');
+      prompt = prompt.trim().isEmpty ? addition : '$prompt\n\n$addition';
+    }
     if (assistant != null && prompt.trim().isNotEmpty) {
       final vars = PromptTransformer.buildPlaceholders(
         context: contextProvider,

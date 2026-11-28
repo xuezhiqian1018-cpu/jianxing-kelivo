@@ -18,7 +18,7 @@ enum MemoryWriteScope {
 
 class Assistant {
   static const int defaultRecentChatsSummaryMessageCount = 5;
-  static const int defaultMemoryOrganizeEveryNTurns = 1;
+  static const int defaultMemoryOrganizeEveryNTurns = 10;
   static const int minMemoryOrganizeEveryNTurns = 1;
   static const int maxMemoryOrganizeEveryNTurns = 20;
   static const double defaultTemperature = 1.0;

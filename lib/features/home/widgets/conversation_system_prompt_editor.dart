@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/services/chat/chat_service.dart';
@@ -10,6 +13,8 @@ import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_font_weights.dart';
+import '../../preset/models/preset_item.dart';
+import '../../preset/pages/preset_manager_page.dart';
 import '../../../theme/app_semantic_colors.dart';
 
 Future<void> editConversationSystemPrompt(
@@ -92,6 +97,65 @@ class _ConversationSystemPromptEditorState
     super.dispose();
   }
 
+  Future<void> _pickPreset(BuildContext context) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(PresetManagerPage.storageKey) ?? const [];
+    final presets = raw
+        .map((s) {
+          try {
+            return PresetItem.fromJson(
+              Map<String, dynamic>.from(jsonDecode(s) as Map),
+            );
+          } catch (_) {
+            return null;
+          }
+        })
+        .whereType<PresetItem>()
+        .toList();
+    if (!context.mounted) return;
+    if (presets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('还没有预设，请先在设置的「预设管理」里导入'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    final chosen = await showModalBottomSheet<PresetItem>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('选择预设', style: TextStyle(fontSize: 16)),
+            ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: presets.length,
+                itemBuilder: (_, i) => ListTile(
+                  title: Text(presets[i].name),
+                  subtitle: Text(
+                    presets[i].systemPrompt,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () => Navigator.pop(ctx, presets[i]),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (chosen != null && chosen.systemPrompt.isNotEmpty) {
+      _controller.text = chosen.systemPrompt;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -118,6 +182,27 @@ class _ConversationSystemPromptEditorState
         maxLines: 14,
         keyboardType: TextInputType.multiline,
         outerPadding: EdgeInsets.zero,
+      ),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: IosCardPress(
+          baseColor: Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          onTap: () => _pickPreset(context),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Lucide.Layers, size: 15, color: cs.primary),
+              const SizedBox(width: 6),
+              Text(
+                '从预设载入',
+                style: TextStyle(fontSize: 13, color: cs.primary),
+              ),
+            ],
+          ),
+        ),
       ),
       if (widget.initial.trim().isNotEmpty) ...[
         const SizedBox(height: 8),
