@@ -17,40 +17,73 @@ import '../../preset/models/preset_item.dart';
 import '../../preset/pages/preset_manager_page.dart';
 import '../../../theme/app_semantic_colors.dart';
 
+/// 简星：对话设置结果 = 系统提示词 + 用户设定 + 窗口记忆。
+class ConversationPromptEditResult {
+  const ConversationPromptEditResult({
+    required this.systemPrompt,
+    required this.userSetting,
+    required this.memory,
+  });
+  final String systemPrompt;
+  final String userSetting;
+  final String memory;
+}
+
 Future<void> editConversationSystemPrompt(
   BuildContext context, {
   required String conversationId,
 }) async {
   final chat = context.read<ChatService>();
-  final initial = ConversationPromptSettings.fromExtras(
-    chat.getConversation(conversationId)?.extras ?? const {},
-  ).systemPrompt;
+  final convo = chat.getConversation(conversationId);
+  final settings = ConversationPromptSettings.fromExtras(
+    convo?.extras ?? const {},
+  );
   final result = await showConversationSystemPromptEditor(
     context,
-    initial: initial,
+    initial: settings.systemPrompt,
+    initialUserSetting: settings.userSetting,
+    initialMemory: convo?.summary ?? '',
   );
   if (result == null) return;
   await chat.updateConversationExtras(conversationId, (extras) {
     final next = Map<String, dynamic>.from(extras);
-    if (result.trim().isEmpty) {
+    if (result.systemPrompt.trim().isEmpty) {
       next.remove(ConversationPromptSettings.systemPromptKey);
     } else {
-      next[ConversationPromptSettings.systemPromptKey] = result;
+      next[ConversationPromptSettings.systemPromptKey] = result.systemPrompt;
+    }
+    if (result.userSetting.trim().isEmpty) {
+      next.remove(ConversationPromptSettings.userSettingKey);
+    } else {
+      next[ConversationPromptSettings.userSettingKey] = result.userSetting;
     }
     return next;
   });
+  // 窗口记忆写进会话摘要（每窗口独立）
+  final memory = result.memory.trim();
+  if (memory.isEmpty) {
+    await chat.clearConversationSummary(conversationId);
+  } else {
+    await chat.updateConversationSummary(
+      conversationId,
+      result.memory,
+      convo?.lastSummarizedMessageCount ?? 0,
+    );
+  }
 }
 
-Future<String?> showConversationSystemPromptEditor(
+Future<ConversationPromptEditResult?> showConversationSystemPromptEditor(
   BuildContext context, {
   required String initial,
+  String initialUserSetting = '',
+  String initialMemory = '',
 }) {
   final platform = Theme.of(context).platform;
   if (ResponsiveHelper.isDesktop(context) ||
       platform == TargetPlatform.macOS ||
       platform == TargetPlatform.windows ||
       platform == TargetPlatform.linux) {
-    return showDialog<String>(
+    return showDialog<ConversationPromptEditResult>(
       context: context,
       builder: (ctx) => Dialog(
         backgroundColor: ctx.overlaySurface,
@@ -62,24 +95,34 @@ Future<String?> showConversationSystemPromptEditor(
           ),
           child: _ConversationSystemPromptEditor(
             initial: initial,
+            initialUserSetting: initialUserSetting,
+            initialMemory: initialMemory,
             desktop: true,
           ),
         ),
       ),
     );
   }
-  return showFormSheet<String>(
+  return showFormSheet<ConversationPromptEditResult>(
     context,
-    builder: (_) => _ConversationSystemPromptEditor(initial: initial),
+    builder: (_) => _ConversationSystemPromptEditor(
+      initial: initial,
+      initialUserSetting: initialUserSetting,
+      initialMemory: initialMemory,
+    ),
   );
 }
 
 class _ConversationSystemPromptEditor extends StatefulWidget {
   const _ConversationSystemPromptEditor({
     required this.initial,
+    required this.initialUserSetting,
+    required this.initialMemory,
     this.desktop = false,
   });
   final String initial;
+  final String initialUserSetting;
+  final String initialMemory;
   final bool desktop;
 
   @override
@@ -90,10 +133,14 @@ class _ConversationSystemPromptEditor extends StatefulWidget {
 class _ConversationSystemPromptEditorState
     extends State<_ConversationSystemPromptEditor> {
   late final _controller = TextEditingController(text: widget.initial);
+  late final _userCtrl = TextEditingController(text: widget.initialUserSetting);
+  late final _memoryCtrl = TextEditingController(text: widget.initialMemory);
 
   @override
   void dispose() {
     _controller.dispose();
+    _userCtrl.dispose();
+    _memoryCtrl.dispose();
     super.dispose();
   }
 
@@ -116,7 +163,7 @@ class _ConversationSystemPromptEditorState
     if (presets.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('还没有预设，请先在设置的「预设管理」里导入'),
+          content: Text('还没有预设，请先在设置的「预设」里新建或导入'),
           duration: Duration(seconds: 2),
         ),
       );
@@ -164,22 +211,18 @@ class _ConversationSystemPromptEditorState
       Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          l10n.conversationSystemPromptHint,
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.4,
-            color: cs.onSurfaceVariant,
-          ),
+          '系统提示词',
+          style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 8),
       IosFormTextField(
         key: const ValueKey('conversation-system-prompt-input'),
         label: '',
         hintText: l10n.conversationSystemPromptPlaceholder,
         controller: _controller,
-        minLines: 6,
-        maxLines: 14,
+        minLines: 4,
+        maxLines: 10,
         keyboardType: TextInputType.multiline,
         outerPadding: EdgeInsets.zero,
       ),
@@ -194,47 +237,66 @@ class _ConversationSystemPromptEditorState
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Lucide.Layers, size: 15, color: cs.primary),
+              Icon(Lucide.Layers, size: 15, color: cs.onSurfaceVariant),
               const SizedBox(width: 6),
               Text(
                 '从预设载入',
-                style: TextStyle(fontSize: 13, color: cs.primary),
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
               ),
             ],
           ),
         ),
       ),
-      if (widget.initial.trim().isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IosCardPress(
-            baseColor: Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-            onTap: () => Navigator.of(context).pop(''),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Lucide.RotateCcw, size: 15, color: cs.onSurfaceVariant),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    l10n.conversationSystemPromptClear,
-                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                  ),
-                ),
-              ],
-            ),
-          ),
+      const SizedBox(height: 16),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '用户设定（本窗口）',
+          style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
-      ],
+      ),
+      const SizedBox(height: 8),
+      IosFormTextField(
+        key: const ValueKey('conversation-user-setting-input'),
+        label: '',
+        hintText: '写这个窗口的用户设定，聊天时括号里补充的也会进来',
+        controller: _userCtrl,
+        minLines: 3,
+        maxLines: 8,
+        keyboardType: TextInputType.multiline,
+        outerPadding: EdgeInsets.zero,
+      ),
+      const SizedBox(height: 16),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          '窗口记忆（压缩后）',
+          style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+        ),
+      ),
+      const SizedBox(height: 8),
+      IosFormTextField(
+        key: const ValueKey('conversation-memory-input'),
+        label: '',
+        hintText: '这个窗口压缩后的记忆，可以直接改',
+        controller: _memoryCtrl,
+        minLines: 4,
+        maxLines: 12,
+        keyboardType: TextInputType.multiline,
+        outerPadding: EdgeInsets.zero,
+      ),
     ];
     final actions = FormSheetActions(
       cancelLabel: l10n.worldBookCancel,
       confirmLabel: l10n.worldBookSave,
       onCancel: () => Navigator.of(context).pop(),
-      onConfirm: () => Navigator.of(context).pop(_controller.text),
+      onConfirm: () => Navigator.of(context).pop(
+        ConversationPromptEditResult(
+          systemPrompt: _controller.text,
+          userSetting: _userCtrl.text,
+          memory: _memoryCtrl.text,
+        ),
+      ),
     );
     if (!widget.desktop) {
       return FormSheet(
