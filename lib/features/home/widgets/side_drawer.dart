@@ -1713,13 +1713,10 @@ class _SideDrawerState extends State<SideDrawer> with TickerProviderStateMixin {
         !topicsOnly;
     final layout = settings.mobileSidebarLayout;
     final assistantBelow = layout.isBelowConversations(SidebarBlock.assistant);
-    final showAssistant =
-        !widget.globalSearchMode &&
-        !assistOnly &&
-        !topicsOnly &&
-        (_isDesktop ||
-            !settings.hideSidebarSingleAssistant ||
-            ap.assistants.length != 1);
+    final showAssistant = false; // 简星：不要助手，像 ChatBox
+    // 原逻辑保留备查：
+    // !widget.globalSearchMode && !assistOnly && !topicsOnly &&
+    // (_isDesktop || !settings.hideSidebarSingleAssistant || ap.assistants.length != 1);
     final showHistory = _isDesktop
         ? settings.desktopRailEntries[SidebarEntry.history] ==
               SidebarVisibility.show
