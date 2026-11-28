@@ -29,6 +29,7 @@ import '../../../shared/widgets/section_card.dart';
 import '../../../theme/app_font_weights.dart';
 import 'tools_sheet_row.dart';
 import '../../browser/browser_navigation.dart';
+import '../../preset/pages/preset_manager_page.dart';
 
 /// Row that opens the session skills picker, and pushes the skills library on
 /// a long press.
@@ -396,7 +397,8 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
             injections.items.length,
           ),
         ),
-        if (hasWorldBooks) ...[
+        // 简星 v8：世界书常显，不因未建过而隐藏
+        if (true) ...[
           const SizedBox(height: 8),
           ToolsSheetRow(
             icon: Lucide.BookOpen,
@@ -429,6 +431,24 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
             ),
           ),
         ],
+        // 简星 v8：加号菜单加「预设」入口
+        const SizedBox(height: 8),
+        ToolsSheetRow(
+          icon: Lucide.Layers,
+          label: '预设',
+          onTap: () async {
+            Haptics.light();
+            final rootNav = Navigator.of(context, rootNavigator: true);
+            Navigator.of(context).maybePop();
+            Future.microtask(() {
+              if (!rootNav.mounted) return;
+              unawaited(rootNav.push(
+                MaterialPageRoute(builder: (_) => const PresetManagerPage()),
+              ));
+            });
+          },
+          trailing: chevron,
+        ),
         if (hasOcrModel) ...[
           const SizedBox(height: 8),
           ToolsSheetRow(
