@@ -7,9 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/preset_item.dart';
 import '../../../icons/lucide_adapter.dart';
+import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_font_weights.dart';
 
-/// 简星：预设（设置里新建/导入/编辑，窗口里启用）。白灰黑风格。
+/// 简星：预设（设置里新建/导入/编辑，窗口里启用）。白灰黑，结构照世界书页。
 class PresetManagerPage extends StatefulWidget {
   const PresetManagerPage({super.key});
 
@@ -78,15 +79,15 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     }
   }
 
-  /// 简星：手动新建/编辑预设，弹窗填名称+系统提示词+温度+TopP。
+  /// 手动新建/编辑预设：名称+系统提示词+温度+TopP。
   Future<void> _edit({PresetItem? existing, int? index}) async {
-    final nameCtrl = TextEditingController(value: existing?.name ?? '');
-    final promptCtrl = TextEditingController(value: existing?.systemPrompt ?? '');
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final promptCtrl = TextEditingController(text: existing?.systemPrompt ?? '');
     final tempCtrl = TextEditingController(
-      value: existing?.temperature?.toString() ?? '',
+      text: existing?.temperature?.toString() ?? '',
     );
     final topPCtrl = TextEditingController(
-      value: existing?.topP?.toString() ?? '',
+      text: existing?.topP?.toString() ?? '',
     );
     final result = await showDialog<bool>(
       context: context,
@@ -98,7 +99,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
             children: [
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(labelText: '名称', hintText: '预设名称'),
+                decoration: const InputDecoration(labelText: '名称'),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -107,7 +108,6 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                 decoration: const InputDecoration(
                   labelText: '系统提示词',
                   alignLabelWithHint: true,
-                  hintText: '写这个预设的系统提示词／人设',
                 ),
               ),
               const SizedBox(height: 12),
@@ -117,7 +117,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                     child: TextField(
                       controller: tempCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '温度（可选）'),
+                      decoration: const InputDecoration(labelText: '温度'),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -125,7 +125,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                     child: TextField(
                       controller: topPCtrl,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Top P（可选）'),
+                      decoration: const InputDecoration(labelText: 'Top P'),
                     ),
                   ),
                 ],
@@ -147,14 +147,12 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     );
     if (result != true) return;
     final name = nameCtrl.text.trim().isEmpty ? '未命名预设' : nameCtrl.text.trim();
-    double? temp = double.tryParse(tempCtrl.text.trim());
-    double? topP = double.tryParse(topPCtrl.text.trim());
     final item = PresetItem(
       id: existing?.id ?? 'custom_${DateTime.now().microsecondsSinceEpoch}',
       name: name,
       systemPrompt: promptCtrl.text,
-      temperature: temp,
-      topP: topP,
+      temperature: double.tryParse(tempCtrl.text.trim()),
+      topP: double.tryParse(topPCtrl.text.trim()),
       rawJson: existing?.rawJson ?? '',
     );
     setState(() {
@@ -182,48 +180,35 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
       appBar: AppBar(
         title: const Text('预设'),
         actions: [
-          IconButton(
+          IosIconButton(
+            icon: Lucide.Import,
+            minSize: 44,
             tooltip: '导入酒馆预设',
-            onPressed: _import,
-            icon: const Icon(Lucide.FilePlus),
+            onTap: _import,
+          ),
+          IosIconButton(
+            icon: Lucide.Plus,
+            minSize: 44,
+            tooltip: '新建预设',
+            onTap: () => _edit(),
           ),
         ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _edit(),
-        tooltip: '新建预设',
-        child: const Icon(Icons.add),
       ),
       body: !_loaded
           ? const Center(child: CircularProgressIndicator())
           : _items.isEmpty
           ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Lucide.Layers, size: 44, color: cs.onSurfaceVariant),
-                    const SizedBox(height: 16),
-                    Text(
-                      '还没有预设',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: AppFontWeights.emphasis,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '点右下角 + 手动新建，或右上角导入酒馆预设；\n在对话里可以启用。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Lucide.Layers, size: 52, color: cs.onSurfaceVariant.withValues(alpha: .5)),
+                  const SizedBox(height: 12),
+                  Text('暂无预设', style: TextStyle(color: cs.onSurfaceVariant)),
+                ],
               ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
               itemCount: _items.length,
               separatorBuilder: (_, __) => const SizedBox(height: 8),
               itemBuilder: (_, i) {
