@@ -256,44 +256,6 @@ class SettingsPage extends StatelessWidget {
               _iosDivider(context),
               _iosNavRow(
                 context,
-                icon: Lucide.FolderCode,
-                label: l10n.settingsPageWorkspace,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const WorkspaceSettingsPage(),
-                    ),
-                  );
-                },
-              ),
-              _iosDivider(context),
-              if (defaultTargetPlatform == TargetPlatform.android ||
-                  defaultTargetPlatform == TargetPlatform.iOS) ...[
-                _iosNavRow(
-                  context,
-                  icon: LucideIcons.clock,
-                  label: l10n.scheduledTasksTitle,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const ScheduledTasksPage(),
-                    ),
-                  ),
-                ),
-                _iosDivider(context),
-              ],
-              _iosNavRow(
-                context,
-                icon: Lucide.WandSparkles,
-                label: l10n.settingsPageSkills,
-                onTap: () {
-                  Navigator.of(
-                    context,
-                  ).push(MaterialPageRoute(builder: (_) => const SkillsPage()));
-                },
-              ),
-              _iosDivider(context),
-              _iosNavRow(
-                context,
                 icon: Lucide.BookOpen,
                 label: l10n.settingsPageWorldBook,
                 onTap: () {
@@ -306,7 +268,7 @@ class SettingsPage extends StatelessWidget {
               _iosNavRow(
                 context,
                 icon: Lucide.Layers,
-                label: '预设管理',
+                label: '预设', // 简星：不叫预设管理
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
@@ -329,49 +291,6 @@ class SettingsPage extends StatelessWidget {
                 },
               ),
               _iosDivider(context),
-              if (DeviceLocalTools.phoneControlSupported) ...[
-                _iosNavRow(
-                  context,
-                  icon: Lucide.Smartphone,
-                  label: l10n.phoneControlTitle,
-                  onTap: () => PhoneControlSettingsPage.open(context),
-                ),
-                _iosDivider(context),
-              ],
-              _iosNavRow(
-                context,
-                icon: Lucide.Zap,
-                label: l10n.settingsPageQuickPhrase,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const QuickPhrasesPage()),
-                  );
-                },
-              ),
-              _iosDivider(context),
-              _iosNavRow(
-                context,
-                icon: Lucide.Layers,
-                label: l10n.settingsPageInstructionInjection,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const InstructionInjectionPage(),
-                    ),
-                  );
-                },
-              ),
-              _iosDivider(context),
-              _iosNavRow(
-                context,
-                icon: Lucide.EthernetPort,
-                label: l10n.settingsPageNetworkProxy,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const NetworkProxyPage()),
-                  );
-                },
-              ),
             ],
           ),
 
