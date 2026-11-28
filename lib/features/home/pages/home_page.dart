@@ -104,6 +104,7 @@ import '../controllers/scroll_controller.dart' as scroll_ctrl;
 import 'home_mobile_layout.dart';
 import 'home_desktop_layout.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
+import '../../core/models/conversation_prompt_settings.dart';
 
 enum HomeSurface { chat, creation }
 
@@ -1088,6 +1089,15 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _buildPage(BuildContext context) {
+    // 简星 v8：把当前会话的会话级背景写入覆盖，供背景层读取（每窗口独立）
+    final _bgConv = _controller.currentConversation;
+    final _bgSess = ConversationPromptSettings.fromExtras(
+      _bgConv?.extras ?? const <String, dynamic>{},
+    );
+    ConversationBackgroundOverride.set(
+      _bgSess.backgroundImage,
+      _bgSess.backgroundOpacity,
+    );
     final width = MediaQuery.sizeOf(context).width;
     final desktop = !kIsWeb && _controller.isDesktopPlatform;
     final cs = Theme.of(context).colorScheme;
