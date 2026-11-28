@@ -9,6 +9,7 @@ import '../../../../core/providers/assistant_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 import '../../../../utils/sandbox_path_resolver.dart';
 import '../chat_gradient_background.dart';
+import '../../../../core/models/conversation_prompt_settings.dart';
 
 /// When true, [FrostedSurface] always uses a live [BackdropFilter].
 ///
@@ -102,9 +103,14 @@ class ChatBackdropSpec {
     final size = MediaQuery.sizeOf(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final backgroundRaw = context.select<AssistantProvider, String>(
+    final assistantBackgroundRaw = context.select<AssistantProvider, String>(
       (p) => (p.currentAssistant?.background ?? '').trim(),
     );
+    // 简星 v8：会话级背景覆盖（每个窗口独立）
+    final _sessionBg = ConversationBackgroundOverride.imagePath;
+    final backgroundRaw = (_sessionBg != null && _sessionBg.isNotEmpty)
+        ? _sessionBg.trim()
+        : assistantBackgroundRaw;
     final useGradientBackground = context.select<AssistantProvider, bool>(
       (p) => p.currentAssistant?.useGradientBackground ?? false,
     );
@@ -117,9 +123,11 @@ class ChatBackdropSpec {
             p.currentAssistant?.gradientBackgroundPhase ?? 0,
           ),
         );
-    final maskStrength = context.select<SettingsProvider, double>(
+    final globalMaskStrength = context.select<SettingsProvider, double>(
       (s) => s.chatBackgroundMaskStrength,
     );
+    // 简星 v8：会话级背景透明度
+    final maskStrength = ConversationBackgroundOverride.opacity ?? globalMaskStrength;
     return ChatBackdropSpec(
       backgroundRaw: useGradientBackground ? '' : backgroundRaw,
       useGradientBackground: useGradientBackground,
