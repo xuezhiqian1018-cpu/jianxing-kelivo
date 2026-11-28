@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../icons/lucide_adapter.dart';
-import '../../../l10n/app_localizations.dart';
 import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_form_text_field.dart';
@@ -71,6 +70,11 @@ Future<void> editConversationSystemPrompt(
     );
   }
 }
+
+Future<void> editConversationSettings(
+  BuildContext context, {
+  required String conversationId,
+}) => editConversationSystemPrompt(context, conversationId: conversationId);
 
 Future<ConversationPromptEditResult?> showConversationSystemPromptEditor(
   BuildContext context, {
@@ -205,13 +209,12 @@ class _ConversationSystemPromptEditorState
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
     final children = <Widget>[
       Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          '系统提示词',
+          '指令',
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
       ),
@@ -219,7 +222,7 @@ class _ConversationSystemPromptEditorState
       IosFormTextField(
         key: const ValueKey('conversation-system-prompt-input'),
         label: '',
-        hintText: l10n.conversationSystemPromptPlaceholder,
+        hintText: '在这里粘贴一整段指令',
         controller: _controller,
         minLines: 4,
         maxLines: 10,
@@ -247,11 +250,11 @@ class _ConversationSystemPromptEditorState
           ),
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
       Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          '用户设定（本窗口）',
+          '用户设定',
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
       ),
@@ -259,18 +262,18 @@ class _ConversationSystemPromptEditorState
       IosFormTextField(
         key: const ValueKey('conversation-user-setting-input'),
         label: '',
-        hintText: '写这个窗口的用户设定，聊天时括号里补充的也会进来',
+        hintText: '这个窗口的用户设定，可以直接改',
         controller: _userCtrl,
         minLines: 3,
         maxLines: 8,
         keyboardType: TextInputType.multiline,
         outerPadding: EdgeInsets.zero,
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
       Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          '窗口记忆（压缩后）',
+          '窗口记忆',
           style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
         ),
       ),
@@ -287,8 +290,8 @@ class _ConversationSystemPromptEditorState
       ),
     ];
     final actions = FormSheetActions(
-      cancelLabel: l10n.worldBookCancel,
-      confirmLabel: l10n.worldBookSave,
+      cancelLabel: '取消',
+      confirmLabel: '完成',
       onCancel: () => Navigator.of(context).pop(),
       onConfirm: () => Navigator.of(context).pop(
         ConversationPromptEditResult(
@@ -300,7 +303,7 @@ class _ConversationSystemPromptEditorState
     );
     if (!widget.desktop) {
       return FormSheet(
-        title: l10n.conversationSystemPromptTitle,
+        title: '对话设置',
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
         actions: actions,
         children: children,
@@ -313,7 +316,7 @@ class _ConversationSystemPromptEditorState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            l10n.conversationSystemPromptTitle,
+            '对话设置',
             style: TextStyle(fontSize: 17, fontWeight: AppFontWeights.emphasis),
           ),
           const SizedBox(height: 12),
@@ -322,7 +325,7 @@ class _ConversationSystemPromptEditorState
               child: Column(mainAxisSize: MainAxisSize.min, children: children),
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           actions,
         ],
       ),
