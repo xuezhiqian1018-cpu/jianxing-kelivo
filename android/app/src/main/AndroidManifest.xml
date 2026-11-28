@@ -154,7 +154,7 @@
             android:value="2" />
             <activity-alias
             android:name=".IconAlias_Pink"
-            android:enabled=true
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_pink"
             android:label="简星"
@@ -166,7 +166,7 @@
         </activity-alias>
         <activity-alias
             android:name=".IconAlias_Blue"
-            android:enabled=false
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_blue"
             android:label="简星"
@@ -178,7 +178,7 @@
         </activity-alias>
         <activity-alias
             android:name=".IconAlias_Purple"
-            android:enabled=false
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_purple"
             android:label="简星"
@@ -190,7 +190,7 @@
         </activity-alias>
         <activity-alias
             android:name=".IconAlias_Slate"
-            android:enabled=false
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_slate"
             android:label="简星"
@@ -202,7 +202,7 @@
         </activity-alias>
         <activity-alias
             android:name=".IconAlias_Gold"
-            android:enabled=false
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_gold"
             android:label="简星"
