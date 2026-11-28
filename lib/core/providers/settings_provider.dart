@@ -552,9 +552,9 @@ class SettingsProvider extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   ThemeMode get themeMode => _themeMode;
   // Theme palette & dynamic color
-  String _themePaletteId = 'default';
+  String _themePaletteId = 'monochrome'; // 简星：白灰黑中性主题
   String get themePaletteId => _themePaletteId;
-  bool _useDynamicColor = true; // when supported on Android
+  bool _useDynamicColor = false; // 简星：白灰黑，关闭动态取色
   bool get useDynamicColor => _useDynamicColor;
   bool _dynamicColorSupported = false; // runtime capability, not persisted
   bool get dynamicColorSupported => _dynamicColorSupported;
@@ -776,8 +776,8 @@ class SettingsProvider extends ChangeNotifier {
       default:
         _themeMode = ThemeMode.system;
     }
-    _themePaletteId = prefs.getString(_themePaletteKey) ?? 'default';
-    _useDynamicColor = prefs.getBool(_useDynamicColorKey) ?? true;
+    _themePaletteId = prefs.getString(_themePaletteKey) ?? 'monochrome'; // 简星：白灰黑
+    _useDynamicColor = prefs.getBool(_useDynamicColorKey) ?? false; // 简星：白灰黑
     _loadCustomThemes(prefs);
     final cfgStr = prefs.getString(_providerConfigsKey);
     _balanceRefreshInterval =
