@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../icons/lucide_adapter.dart';
+import '../../../icons/lucide_adapter.dart';
 
 /// 简星：桌面图标皮肤切换。
 class IconSkinPage extends StatefulWidget {
