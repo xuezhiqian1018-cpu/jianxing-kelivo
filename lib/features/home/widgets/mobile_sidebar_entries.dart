@@ -106,7 +106,7 @@ class _MobileSidebarEntriesState extends State<MobileSidebarEntries> {
     final settings = context.watch<SettingsProvider>();
     final entries = {
       for (final entry in settings.mobileSidebarEntries.entries)
-        if (widget.allowCreation || entry.key != SidebarEntry.media)
+        if (false || entry.key != SidebarEntry.media) // 简星：去掉创作入口
           entry.key: entry.value,
     };
     final visible = sidebarEntriesWithVisibility(
@@ -334,7 +334,7 @@ Future<void> showMobileSidebarMore(
       final settings = context.watch<SettingsProvider>();
       final entries = mobileSidebarOverflow({
         for (final entry in settings.mobileSidebarEntries.entries)
-          if (allowCreation || entry.key != SidebarEntry.media)
+          if (false || entry.key != SidebarEntry.media) // 简星：去掉创作入口
             entry.key: entry.value,
       }, iconLimit: iconLimit);
       final cs = Theme.of(context).colorScheme;
