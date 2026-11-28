@@ -1151,9 +1151,7 @@ class _HomePageState extends State<HomePage>
       child: HomeMobileScaffold(
         scaffoldKey: _scaffoldKey,
         creationSelected: creation,
-        onOpenCreation: context.read<MediaCreationController?>() == null
-            ? null
-            : _openCreation,
+        onOpenCreation: null, // 简星：去掉创作
         drawerController: _drawerController,
         assistantPickerCloseTick: _assistantPickerCloseTick,
         loadingConversationIds: _controller.loadingConversationIds,
@@ -1299,11 +1297,7 @@ class _HomePageState extends State<HomePage>
 
     return HomeDesktopScaffold(
       scaffoldKey: _scaffoldKey,
-      onOpenCreation:
-          !_controller.isDesktopPlatform &&
-              context.read<MediaCreationController?>() != null
-          ? () => _openCreation(closeDrawer: false)
-          : null,
+      onOpenCreation: null, // 简星：去掉创作
       assistantPickerCloseTick: _assistantPickerCloseTick,
       loadingConversationIds: _controller.loadingConversationIds,
       conversationId: _controller.currentConversation?.id,
