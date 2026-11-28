@@ -9,7 +9,7 @@ import '../models/preset_item.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../theme/app_font_weights.dart';
 
-/// 简星：预设管理（设置里添加/导入/删除，窗口里启用）。
+/// 简星：预设（设置里新建/导入/编辑，窗口里启用）。白灰黑风格。
 class PresetManagerPage extends StatefulWidget {
   const PresetManagerPage({super.key});
 
@@ -78,6 +78,96 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     }
   }
 
+  /// 简星：手动新建/编辑预设，弹窗填名称+系统提示词+温度+TopP。
+  Future<void> _edit({PresetItem? existing, int? index}) async {
+    final nameCtrl = TextEditingController(value: existing?.name ?? '');
+    final promptCtrl = TextEditingController(value: existing?.systemPrompt ?? '');
+    final tempCtrl = TextEditingController(
+      value: existing?.temperature?.toString() ?? '',
+    );
+    final topPCtrl = TextEditingController(
+      value: existing?.topP?.toString() ?? '',
+    );
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? '新建预设' : '编辑预设'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: '名称', hintText: '预设名称'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: promptCtrl,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  labelText: '系统提示词',
+                  alignLabelWithHint: true,
+                  hintText: '写这个预设的系统提示词／人设',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: tempCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: '温度（可选）'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(
+                      controller: topPCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Top P（可选）'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (result != true) return;
+    final name = nameCtrl.text.trim().isEmpty ? '未命名预设' : nameCtrl.text.trim();
+    double? temp = double.tryParse(tempCtrl.text.trim());
+    double? topP = double.tryParse(topPCtrl.text.trim());
+    final item = PresetItem(
+      id: existing?.id ?? 'custom_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      systemPrompt: promptCtrl.text,
+      temperature: temp,
+      topP: topP,
+      rawJson: existing?.rawJson ?? '',
+    );
+    setState(() {
+      if (index != null) {
+        _items[index] = item;
+      } else {
+        _items.add(item);
+      }
+    });
+    await _save();
+    _toast('已保存');
+  }
+
   void _toast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -90,7 +180,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('预设管理'),
+        title: const Text('预设'),
         actions: [
           IconButton(
             tooltip: '导入酒馆预设',
@@ -100,8 +190,8 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _import,
-        tooltip: '导入酒馆预设',
+        onPressed: () => _edit(),
+        tooltip: '新建预设',
         child: const Icon(Icons.add),
       ),
       body: !_loaded
@@ -124,7 +214,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '点右上角或右下角 + 导入酒馆预设 JSON，\n导入后在对话里可以启用。',
+                      '点右下角 + 手动新建，或右上角导入酒馆预设；\n在对话里可以启用。',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
                     ),
@@ -140,7 +230,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                 final item = _items[i];
                 return Card(
                   child: ListTile(
-                    leading: Icon(Lucide.Layers, color: cs.primary),
+                    leading: Icon(Lucide.Layers, color: cs.onSurfaceVariant),
                     title: Text(
                       item.name,
                       maxLines: 1,
@@ -152,33 +242,44 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                     ),
-                    trailing: IconButton(
-                      tooltip: '删除预设',
-                      icon: Icon(Lucide.Trash2, color: cs.error),
-                      onPressed: () async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('删除预设'),
-                            content: Text('确定删除「${item.name}」？'),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, false),
-                                child: const Text('取消'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: '编辑预设',
+                          icon: Icon(Lucide.Pencil, color: cs.onSurfaceVariant),
+                          onPressed: () => _edit(existing: item, index: i),
+                        ),
+                        IconButton(
+                          tooltip: '删除预设',
+                          icon: Icon(Lucide.Trash2, color: cs.error),
+                          onPressed: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('删除预设'),
+                                content: Text('确定删除「${item.name}」？'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, false),
+                                    child: const Text('取消'),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx, true),
+                                    child: const Text('删除'),
+                                  ),
+                                ],
                               ),
-                              TextButton(
-                                onPressed: () => Navigator.pop(ctx, true),
-                                child: const Text('删除'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (ok == true) {
-                          setState(() => _items.removeAt(i));
-                          await _save();
-                        }
-                      },
+                            );
+                            if (ok == true) {
+                              setState(() => _items.removeAt(i));
+                              await _save();
+                            }
+                          },
+                        ),
+                      ],
                     ),
+                    onTap: () => _edit(existing: item, index: i),
                   ),
                 );
               },
