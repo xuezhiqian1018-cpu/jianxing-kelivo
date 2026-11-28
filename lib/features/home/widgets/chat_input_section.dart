@@ -91,6 +91,7 @@ class ChatInputSection extends StatelessWidget {
     this.onOpenBrowser,
     this.onToggleLearningMode,
     this.onOpenWorldBook, // 新增世界书支持桌面端
+    this.onOpenConversationSettings,
     this.onLongPressLearning,
     this.onClearContext,
     this.onCompressContext,
@@ -144,6 +145,7 @@ class ChatInputSection extends StatelessWidget {
   final VoidCallback? onOpenBrowser;
   final VoidCallback? onToggleLearningMode;
   final VoidCallback? onOpenWorldBook;
+  final VoidCallback? onOpenConversationSettings;
   final VoidCallback? onLongPressLearning;
   final VoidCallback? onClearContext;
   final VoidCallback? onCompressContext;
@@ -291,6 +293,7 @@ class ChatInputSection extends StatelessWidget {
       onOpenBrowser: isTablet ? onOpenBrowser : null,
       onToggleLearningMode: isTablet ? onToggleLearningMode : null,
       onOpenWorldBook: hasWorldBooks ? onOpenWorldBook : null,
+      onOpenConversationSettings: onOpenConversationSettings,
       onLongPressLearning: isTablet ? onLongPressLearning : null,
       learningModeActive:
           isTablet &&
