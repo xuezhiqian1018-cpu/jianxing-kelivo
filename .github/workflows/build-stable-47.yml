@@ -66,6 +66,11 @@ jobs:
     name: 构建 Android
     runs-on: ubuntu-latest
     permissions: write-all
+    env:
+      SIGN_KEYSTORE_BASE64: ${{ secrets.SIGN_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
     steps:
       - name: 📦 检出代码
