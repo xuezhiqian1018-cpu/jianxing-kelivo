@@ -760,6 +760,7 @@ class ChatInputBar extends StatefulWidget {
     this.onOpenBrowser,
     this.onToggleLearningMode,
     this.onOpenWorldBook,
+    this.onOpenConversationSettings,
     this.onClearContext,
     this.onCompressContext,
     this.onContextOperations,
@@ -832,6 +833,7 @@ class ChatInputBar extends StatefulWidget {
   final VoidCallback? onOpenBrowser;
   final VoidCallback? onToggleLearningMode;
   final VoidCallback? onOpenWorldBook;
+  final VoidCallback? onOpenConversationSettings;
   final VoidCallback? onClearContext;
   final VoidCallback? onCompressContext;
   final VoidCallback? onContextOperations;
@@ -3362,6 +3364,23 @@ class _ChatInputBarState extends State<ChatInputBar>
       builder: (context, constraints) {
         final List<_OverflowAction> actions = [];
         int? reasoningActionIndex;
+
+        // 简星：对话设置入口固定在输入栏最前面，对应 ChatBox 的会话设置按钮。
+        actions.add(
+          _OverflowAction(
+            width: normalButtonW,
+            builder: () => _CompactIconButton(
+              tooltip: '对话设置',
+              icon: Lucide.SlidersHorizontal,
+              onTap: lockTap(widget.onOpenConversationSettings),
+            ),
+            menu: DesktopContextMenuItem(
+              icon: Lucide.SlidersHorizontal,
+              label: '对话设置',
+              onTap: lockTap(widget.onOpenConversationSettings),
+            ),
+          ),
+        );
 
         // Model select (always present; can be hidden if overflow)
         actions.add(
