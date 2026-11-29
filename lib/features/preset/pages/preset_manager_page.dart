@@ -158,7 +158,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                 children: [
                   Icon(Lucide.Layers, size: 52, color: cs.onSurfaceVariant.withValues(alpha: .5)),
                   const SizedBox(height: 12),
-                  Text('暂无预设，点右上角导入酒馆 JSON 或新建',
+                  Text('暂无预设',
                       style: TextStyle(color: cs.onSurfaceVariant)),
                 ],
               ),
