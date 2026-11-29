@@ -123,7 +123,9 @@ final class BusinessMigrationEngine {
 
   static Set<String> _cleanupKeys(Iterable<String> keys) => {
     for (final key in keys)
-      if (BusinessKeyRegistry.classify(key) != BusinessKeyDisposition.localOnly)
+      // 简星自建命名空间（jianxing.*）永久免疫，绝不被业务迁移清理。
+      if (!key.startsWith('jianxing.') &&
+          BusinessKeyRegistry.classify(key) != BusinessKeyDisposition.localOnly)
         key,
   };
 
