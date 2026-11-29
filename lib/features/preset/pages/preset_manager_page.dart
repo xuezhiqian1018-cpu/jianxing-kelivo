@@ -349,10 +349,17 @@ class _PresetDetailPageState extends State<_PresetDetailPage> {
         }
       }
 
-      if (preset.combinedPrompt.trim().isEmpty) {
+      if (preset.systemCombinedPrompt.trim().isEmpty) {
         next.remove(ConversationPromptSettings.systemPromptKey);
       } else {
-        next[ConversationPromptSettings.systemPromptKey] = preset.combinedPrompt;
+        next[ConversationPromptSettings.systemPromptKey] = preset.systemCombinedPrompt;
+      }
+      // 非 system 板块按角色单独存，注入时插到历史消息之前。
+      final preamble = preset.rolePreambleJson;
+      if (preamble == '[]') {
+        next.remove(ConversationPromptSettings.rolePreambleKey);
+      } else {
+        next[ConversationPromptSettings.rolePreambleKey] = preamble;
       }
       put(ConversationPromptSettings.temperatureKey, preset.temperature);
       put(ConversationPromptSettings.topPKey, preset.topP);
