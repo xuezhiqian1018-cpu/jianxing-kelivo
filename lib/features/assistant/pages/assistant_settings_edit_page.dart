@@ -67,7 +67,6 @@ import '../../../utils/platform_utils.dart';
 import '../../../utils/sandbox_path_resolver.dart';
 import '../utils/assistant_edit_tab_layout.dart';
 import 'assistant_regex_tab.dart';
-import 'assistant_settings_edit_skills_tab.dart';
 import '../widgets/assistant_default_workspace_row.dart';
 import 'health_data_settings_page.dart';
 import '../../settings/pages/phone_control_settings_page.dart';
@@ -130,12 +129,6 @@ List<_AssistantEditTabSpec> _assistantEditTabSpecs(
       label: l10n.assistantEditPageLocalToolsTab,
       icon: Lucide.Wrench,
       child: _LocalToolsTab(assistantId: assistantId),
-    ),
-    _AssistantEditTabSpec(
-      id: assistantEditTabSkills,
-      label: l10n.skillsTab,
-      icon: Lucide.WandSparkles,
-      child: AssistantSettingsEditSkillsTab(assistantId: assistantId),
     ),
     _AssistantEditTabSpec(
       id: assistantEditTabMcp,
@@ -1571,7 +1564,6 @@ enum _AssistantDesktopMenu {
   prompts,
   memory,
   localTools,
-  skills,
   mcp,
   quick,
   custom,
@@ -1699,10 +1691,6 @@ class _DesktopAssistantDialogShellState
                     return _MemoryTab(assistantId: widget.assistantId);
                   case _AssistantDesktopMenu.localTools:
                     return _LocalToolsTab(assistantId: widget.assistantId);
-                  case _AssistantDesktopMenu.skills:
-                    return AssistantSettingsEditSkillsTab(
-                      assistantId: widget.assistantId,
-                    );
                   case _AssistantDesktopMenu.mcp:
                     return _McpTab(assistantId: widget.assistantId);
                   case _AssistantDesktopMenu.quick:
@@ -1743,7 +1731,6 @@ class _DesktopAssistantMenuState extends State<_DesktopAssistantMenu> {
       (_AssistantDesktopMenu.prompts, l10n.assistantEditPagePromptsTab),
       (_AssistantDesktopMenu.memory, l10n.assistantEditPageMemoryTab),
       (_AssistantDesktopMenu.localTools, l10n.assistantEditPageLocalToolsTab),
-      (_AssistantDesktopMenu.skills, l10n.skillsTab),
       (_AssistantDesktopMenu.mcp, l10n.assistantEditPageMcpTab),
       (_AssistantDesktopMenu.quick, l10n.assistantEditPageQuickPhraseTab),
       (_AssistantDesktopMenu.custom, l10n.assistantEditPageCustomTab),
