@@ -98,9 +98,11 @@ class ConversationPromptSettings {
     );
   }
 
+  /// 简星 v9d：会话级指令无条件优先。
+  /// 用户不需要再去助手设置里开「独立对话系统提示」开关——
+  /// 这个窗口填了指令（含预设载入的正文）就用它，没填才回退到助手的。
   String effectiveSystemPrompt(Assistant? assistant) =>
-      assistant?.allowConversationSystemPrompt == true &&
-          systemPrompt.trim().isNotEmpty
+      systemPrompt.trim().isNotEmpty
       ? systemPrompt
       : assistant?.systemPrompt ?? '';
 
