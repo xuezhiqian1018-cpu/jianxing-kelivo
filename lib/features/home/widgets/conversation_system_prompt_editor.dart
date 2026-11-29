@@ -76,12 +76,8 @@ Future<void> editConversationSettings(
     } else {
       next[ConversationPromptSettings.systemPromptKey] = result.systemPrompt;
     }
-    // 会话级开关：开则写入，关则移除（默认关）。
-    if (result.systemPromptEnabled) {
-      next[ConversationPromptSettings.systemPromptEnabledKey] = true;
-    } else {
-      next.remove(ConversationPromptSettings.systemPromptEnabledKey);
-    }
+    // 系统提示默认恒生效，写入 true 兼容旧数据。
+    next[ConversationPromptSettings.systemPromptEnabledKey] = true;
     if (result.userSetting.trim().isEmpty) {
       next.remove(ConversationPromptSettings.userSettingKey);
     } else {
@@ -469,26 +465,6 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
           ),
         ),
         style: TextStyle(fontSize: 13, color: cs.onSurface, height: 1.4),
-      ),
-      const SizedBox(height: 4),
-      _valueRow(
-        context,
-        icon: Lucide.Layers,
-        label: '从预设载入',
-        value: '',
-        onTap: () => _pickPreset(context),
-      ),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: Text('启用本窗口系统提示',
-            style: TextStyle(fontSize: 13, color: cs.onSurface)),
-        subtitle: Text(
-          '打开后，本窗口的指令和预设才会发给模型；默认关闭，各窗口互不影响',
-          style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-        ),
-        value: _systemPromptEnabled,
-        onChanged: (v) => setState(() => _systemPromptEnabled = v),
       ),
       _sectionTitle(context, '模型参数'),
       _numberRow(context, label: '温度', ctrl: _tempCtrl, hint: '跟随助手'),
