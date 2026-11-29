@@ -1809,30 +1809,6 @@ class _HomePageState extends State<HomePage>
           _toggleTools();
         }
       },
-      onOpenSkills: () async {
-        final assistant = context.read<AssistantProvider>().currentAssistant;
-        final id = await ensureConversationId(
-          context,
-          conversationId: _controller.currentConversation?.id,
-          assistantId: assistant?.id,
-        );
-        if (id == null || !context.mounted) return;
-        if (_controller.isDesktopPlatform) {
-          await showDesktopSkillsPopover(
-            context,
-            anchorKey: _inputBarKey,
-            conversationId: id,
-            assistant: assistant,
-          );
-        } else {
-          _controller.dismissKeyboard();
-          await showConversationSkillsSheet(
-            context,
-            conversationId: id,
-            assistant: assistant,
-          );
-        }
-      },
       onOpenTools: () {
         final a = context.read<AssistantProvider>().currentAssistant;
         if (a == null) return;
