@@ -14,7 +14,7 @@ import '../../../icons/lucide_adapter.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_font_weights.dart';
 
-/// 简星 v9：预设（酒馆完整格式）。设置里新建/导入/编辑，窗口里启用。
+/// 简星：预设（小手机格式）。设置里新建/导入/编辑，窗口里启用。
 class PresetManagerPage extends StatefulWidget {
   const PresetManagerPage({super.key});
 
@@ -138,7 +138,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
           IosIconButton(
             icon: Lucide.Import,
             minSize: 44,
-            tooltip: '导入酒馆预设',
+            tooltip: '导入预设',
             onTap: _import,
           ),
           IosIconButton(
