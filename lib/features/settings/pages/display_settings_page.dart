@@ -1437,61 +1437,6 @@ class ChatItemDisplaySettingsPage extends StatelessWidget {
                 onChanged: (v) =>
                     context.read<SettingsProvider>().setShowThinkingCards(v),
               ),
-              _iosDivider(context),
-              _iosSwitchRow(
-                context,
-                icon: Lucide.Wrench,
-                label: l10n.displaySettingsPageShowToolCardsTitle,
-                tip: l10n.displaySettingsPageShowToolCardsSubtitle,
-                value: sp.showToolCards,
-                onChanged: (v) =>
-                    context.read<SettingsProvider>().setShowToolCards(v),
-              ),
-              _iosDivider(context),
-              _iosSwitchRow(
-                context,
-                icon: Lucide.Image,
-                label: l10n.displayChatImagesAtToolCall,
-                value: sp.inlineChatImages,
-                onChanged: sp.setInlineChatImages,
-              ),
-              _iosDivider(context),
-              _iosSwitchRow(
-                context,
-                icon: Lucide.info,
-                label: l10n.displayChatImageInfo,
-                value: sp.showChatImageInfo,
-                onChanged: sp.setShowChatImageInfo,
-              ),
-              _iosDivider(context),
-              _iosSwitchRow(
-                context,
-                icon: Lucide.ExternalLink,
-                label: l10n.displayChatImageLink,
-                value: sp.showChatImageLink,
-                onChanged: sp.setShowChatImageLink,
-              ),
-              _iosDivider(context),
-              _iosSwitchRow(
-                context,
-                icon: Lucide.FileText,
-                label: l10n.displaySettingsPageShowProducedFilesTitle,
-                tip: l10n.displaySettingsPageShowProducedFilesSubtitle,
-                value: sp.showProducedFiles,
-                onChanged: (v) =>
-                    context.read<SettingsProvider>().setShowProducedFiles(v),
-              ),
-              _iosDivider(context),
-              _iosSwitchRow(
-                context,
-                icon: Lucide.Lightbulb,
-                label: l10n.displaySettingsShowReasoningLevelBadge,
-                tip: l10n.displaySettingsShowReasoningLevelBadgeSubtitle,
-                value: sp.showReasoningLevelBadge,
-                onChanged: (v) => context
-                    .read<SettingsProvider>()
-                    .setShowReasoningLevelBadge(v),
-              ),
             ],
           ),
         ],
