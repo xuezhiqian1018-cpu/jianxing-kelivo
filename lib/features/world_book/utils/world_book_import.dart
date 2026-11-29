@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
 import 'package:uuid/uuid.dart';
+import 'package:xml/xml.dart';
 
 import '../../../core/models/world_book.dart';
 
@@ -251,4 +256,75 @@ WorldBook normalizeImportedWorldBook(
     entries.add(entry.copyWith(id: id));
   }
   return book.copyWith(id: bookId, entries: entries);
+}
+
+/// 简星 v9：把纯文本（.txt）或 docx 正文包成一个常驻世界书条目。
+/// 正文直接常驻注入，导入即可生效，不依赖关键词触发。
+WorldBookImportResult? parsePlainTextWorldBook(
+  String content, {
+  required String fileName,
+}) {
+  final text = content.trim();
+  if (text.isEmpty) return null;
+  final name = fileName
+      .replaceAll('\\', '/')
+      .split('/')
+      .last
+      .replaceFirst(RegExp(r'\.(txt|docx|md)$', caseSensitive: false), '');
+  final entry = WorldBookEntry(
+    id: const Uuid().v4(),
+    name: name.isEmpty ? '正文' : name,
+    enabled: true,
+    priority: 0,
+    position: WorldBookInjectionPosition.afterSystemPrompt,
+    content: text,
+    constantActive: true,
+  );
+  return WorldBookImportResult(
+    WorldBook(
+      id: '',
+      name: name.isEmpty ? '导入的世界书' : name,
+      description: '',
+      entries: [entry],
+    ),
+  );
+}
+
+/// 从 docx 的 zip 包里读 word/document.xml，提取所有 w:t 文本节点，
+/// 段落之间用换行拼接。返回 null 表示不是有效 docx。
+String? extractDocxText(List<int> bytes) {
+  try {
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final doc = archive.files.firstWhere(
+      (f) => f.name == 'word/document.xml' && f.isFile,
+    );
+    final content = doc.content as List<int>;
+    final xmlText = utf8.decode(content);
+    final document = XmlDocument.parse(xmlText);
+    final ns = document.rootElement.namespaceUri;
+    final buffer = StringBuffer();
+    for (final para in document.findAllElements(
+      'p',
+      namespace: ns.isEmpty ? null : ns,
+    )) {
+      final line = para.findAllElements(
+        't',
+        namespace: ns.isEmpty ? null : ns,
+      ).map((node) => node.innerText).join();
+      buffer.writeln(line);
+    }
+    final text = buffer.toString().trim();
+    return text.isEmpty ? null : text;
+  } catch (_) {
+    return null;
+  }
+}
+
+WorldBookImportResult? parseDocxWorldBook(
+  List<int> bytes, {
+  required String fileName,
+}) {
+  final text = extractDocxText(bytes);
+  if (text == null) return null;
+  return parsePlainTextWorldBook(text, fileName: fileName);
 }
