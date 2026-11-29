@@ -450,7 +450,7 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
           fillColor: cs.surfaceContainerLowest,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide.none,
+            borderSide: BorderSide(color: cs.outlineVariant),
           ),
         ),
         style: TextStyle(fontSize: 13, color: cs.onSurface, height: 1.4),
