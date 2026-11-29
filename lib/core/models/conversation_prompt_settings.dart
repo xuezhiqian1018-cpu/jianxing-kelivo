@@ -23,12 +23,12 @@ class ConversationPromptSettings {
   static const rolePreambleKey = 'prompt.rolePreamble';
   /// 简星：当前窗口应用的预设名称，只用于加号菜单「预设」行右侧显示。
   static const presetNameKey = 'prompt.presetName';
-  /// 简星：本窗口是否启用系统提示（指令/预设）。会话级开关，默认关，
-  /// 必须在对话设置里手动打开，指令与预设才会发给模型。
+  /// 简星：本窗口是否启用系统提示（指令/预设）。已改为默认开启、界面不再显示，
+  /// 指令与预设恒生效。保留 key 仅为兼容旧数据，不影响行为。
   static const systemPromptEnabledKey = 'prompt.systemPromptEnabled';
 
   final String systemPrompt;
-  /// 本窗口是否启用系统提示（指令/预设），默认关，手动开启才生效。
+  /// 本窗口是否启用系统提示（指令/预设），默认开启、恒生效。
   final bool systemPromptEnabled;
   final List<String> instructionIds;
   final List<String> worldBookIds;
@@ -45,7 +45,7 @@ class ConversationPromptSettings {
 
   const ConversationPromptSettings({
     this.systemPrompt = '',
-    this.systemPromptEnabled = false,
+    this.systemPromptEnabled = true,
     this.instructionIds = const [],
     this.worldBookIds = const [],
     this.userSetting = '',
@@ -93,7 +93,7 @@ class ConversationPromptSettings {
       systemPrompt: extras[systemPromptKey] is String
           ? extras[systemPromptKey] as String
           : '',
-      systemPromptEnabled: extras[systemPromptEnabledKey] == true,
+      systemPromptEnabled: extras[systemPromptEnabledKey] != false,
       instructionIds: ids(instructionIdsKey),
       worldBookIds: ids(worldBookIdsKey),
       userSetting: extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
