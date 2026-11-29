@@ -2133,7 +2133,9 @@ class MessageBuilderService {
     // 与会话 system 正文同一道手动开关：助手没开「独立对话系统提示」就不注入，
     // 保证预设不会自动生效，必须用户自己逐窗口开启。
     final preambleRaw = conversation?.extras[ConversationPromptSettings.rolePreambleKey];
-    if (assistant?.allowConversationSystemPrompt == true &&
+    // 显式判空：让 Dart 流分析把 assistant 提升为非空（buildPlaceholders 需要非空 Assistant）。
+    if (assistant != null &&
+        assistant.allowConversationSystemPrompt == true &&
         preambleRaw is String &&
         preambleRaw.trim().isNotEmpty) {
       // 防重复：同一批 preamble 已在 messages 里就不重复插。
