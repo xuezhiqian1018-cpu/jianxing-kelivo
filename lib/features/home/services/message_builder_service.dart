@@ -2130,8 +2130,12 @@ class MessageBuilderService {
 
     // 简星：小手机预设里 user/assistant 角色的板块，按角色插到历史消息之前。
     // 与 system 分开，避免"示范发言"被当成系统规矩。
+    // 与会话 system 正文同一道手动开关：助手没开「独立对话系统提示」就不注入，
+    // 保证预设不会自动生效，必须用户自己逐窗口开启。
     final preambleRaw = conversation?.extras[ConversationPromptSettings.rolePreambleKey];
-    if (preambleRaw is String && preambleRaw.trim().isNotEmpty) {
+    if (assistant?.allowConversationSystemPrompt == true &&
+        preambleRaw is String &&
+        preambleRaw.trim().isNotEmpty) {
       // 防重复：同一批 preamble 已在 messages 里就不重复插。
       final marker = 'jianxing_role_preamble';
       final alreadyThere = apiMessages.any(
