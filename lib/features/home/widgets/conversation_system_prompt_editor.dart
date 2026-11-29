@@ -21,6 +21,7 @@ import '../../../theme/app_semantic_colors.dart';
 class ConversationPromptEditResult {
   const ConversationPromptEditResult({
     required this.systemPrompt,
+    required this.systemPromptEnabled,
     required this.userSetting,
     required this.memory,
     this.temperature,
@@ -32,6 +33,7 @@ class ConversationPromptEditResult {
     this.backgroundOpacity,
   });
   final String systemPrompt;
+  final bool systemPromptEnabled;
   final String userSetting;
   final String memory;
   final double? temperature;
@@ -55,6 +57,7 @@ Future<void> editConversationSettings(
   final result = await showConversationSettingsEditor(
     context,
     initial: settings.systemPrompt,
+    initialSystemPromptEnabled: settings.systemPromptEnabled,
     initialUserSetting: settings.userSetting,
     initialMemory: convo?.summary ?? '',
     initialTemperature: settings.temperature,
@@ -72,6 +75,12 @@ Future<void> editConversationSettings(
       next.remove(ConversationPromptSettings.systemPromptKey);
     } else {
       next[ConversationPromptSettings.systemPromptKey] = result.systemPrompt;
+    }
+    // 会话级开关：开则写入，关则移除（默认关）。
+    if (result.systemPromptEnabled) {
+      next[ConversationPromptSettings.systemPromptEnabledKey] = true;
+    } else {
+      next.remove(ConversationPromptSettings.systemPromptEnabledKey);
     }
     if (result.userSetting.trim().isEmpty) {
       next.remove(ConversationPromptSettings.userSettingKey);
@@ -117,6 +126,7 @@ Future<void> editConversationSystemPrompt(
 Future<ConversationPromptEditResult?> showConversationSettingsEditor(
   BuildContext context, {
   required String initial,
+  bool initialSystemPromptEnabled = false,
   String initialUserSetting = '',
   String initialMemory = '',
   double? initialTemperature,
@@ -144,6 +154,7 @@ Future<ConversationPromptEditResult?> showConversationSettingsEditor(
           ),
           child: _ConversationSettingsEditor(
             initial: initial,
+            initialSystemPromptEnabled: initialSystemPromptEnabled,
             initialUserSetting: initialUserSetting,
             initialMemory: initialMemory,
             initialTemperature: initialTemperature,
@@ -163,6 +174,7 @@ Future<ConversationPromptEditResult?> showConversationSettingsEditor(
     context,
     builder: (_) => _ConversationSettingsEditor(
       initial: initial,
+      initialSystemPromptEnabled: initialSystemPromptEnabled,
       initialUserSetting: initialUserSetting,
       initialMemory: initialMemory,
       initialTemperature: initialTemperature,
@@ -179,6 +191,7 @@ Future<ConversationPromptEditResult?> showConversationSettingsEditor(
 class _ConversationSettingsEditor extends StatefulWidget {
   const _ConversationSettingsEditor({
     required this.initial,
+    required this.initialSystemPromptEnabled,
     required this.initialUserSetting,
     required this.initialMemory,
     this.initialTemperature,
@@ -191,6 +204,7 @@ class _ConversationSettingsEditor extends StatefulWidget {
     this.desktop = false,
   });
   final String initial;
+  final bool initialSystemPromptEnabled;
   final String initialUserSetting;
   final String initialMemory;
   final double? initialTemperature;
@@ -208,6 +222,7 @@ class _ConversationSettingsEditor extends StatefulWidget {
 
 class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor> {
   late final _controller = TextEditingController(text: widget.initial);
+  late bool _systemPromptEnabled = widget.initialSystemPromptEnabled;
   late String _userSetting = widget.initialUserSetting;
   late String _memory = widget.initialMemory;
   late final _tempCtrl = TextEditingController(
@@ -463,6 +478,18 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
         value: '',
         onTap: () => _pickPreset(context),
       ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text('启用本窗口系统提示',
+            style: TextStyle(fontSize: 13, color: cs.onSurface)),
+        subtitle: Text(
+          '打开后，本窗口的指令和预设才会发给模型；默认关闭，各窗口互不影响',
+          style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+        ),
+        value: _systemPromptEnabled,
+        onChanged: (v) => setState(() => _systemPromptEnabled = v),
+      ),
       _sectionTitle(context, '模型参数'),
       _numberRow(context, label: '温度', ctrl: _tempCtrl, hint: '跟随助手'),
       _numberRow(context, label: 'Top P', ctrl: _topPCtrl, hint: '跟随助手'),
@@ -571,6 +598,7 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
         Navigator.of(context).pop(
           ConversationPromptEditResult(
             systemPrompt: _controller.text,
+            systemPromptEnabled: _systemPromptEnabled,
             userSetting: _userSetting,
             memory: _memory,
             temperature: parseD(_tempCtrl),
