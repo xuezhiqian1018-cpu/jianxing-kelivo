@@ -2130,12 +2130,12 @@ class MessageBuilderService {
 
     // 简星：小手机预设里 user/assistant 角色的板块，按角色插到历史消息之前。
     // 与 system 分开，避免"示范发言"被当成系统规矩。
-    // 与会话 system 正文同一道手动开关：助手没开「独立对话系统提示」就不注入，
-    // 保证预设不会自动生效，必须用户自己逐窗口开启。
+    // 与会话 system 正文同一道会话级手动开关：本窗口没开「启用本窗口系统提示」就不注入，
+    // 保证预设不会自动生效，必须用户自己在每个窗口手动开启。
     final preambleRaw = conversation?.extras[ConversationPromptSettings.rolePreambleKey];
     // 显式判空：让 Dart 流分析把 assistant 提升为非空（buildPlaceholders 需要非空 Assistant）。
     if (assistant != null &&
-        assistant.allowConversationSystemPrompt == true &&
+        convSettings.systemPromptEnabled &&
         preambleRaw is String &&
         preambleRaw.trim().isNotEmpty) {
       // 防重复：同一批 preamble 已在 messages 里就不重复插。
