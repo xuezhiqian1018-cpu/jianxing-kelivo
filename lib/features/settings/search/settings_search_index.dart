@@ -378,13 +378,6 @@ class SettingsSearchIndex {
           'workspace sandbox file terminal shell python 工作区 工作區 文件 沙箱 终端 終端',
     );
     add(
-      'skills',
-      SettingsSearchDestination.skills,
-      (l) => l.settingsPageSkills,
-      page: true,
-      keywords: 'skills 技能',
-    );
-    add(
       'quickPhrases',
       SettingsSearchDestination.quickPhrases,
       (l) => l.settingsPageQuickPhrase,
