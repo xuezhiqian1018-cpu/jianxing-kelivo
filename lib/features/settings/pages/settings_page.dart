@@ -18,10 +18,8 @@ import '../../workspace/pages/workspace_settings_page.dart';
 import 'about_page.dart';
 import 'memory_settings_page.dart';
 import 'tts_services_page.dart';
-import 'tool_schema_settings_page.dart';
 import 'sponsor_page.dart';
 import 'log_viewer_page.dart';
-import '../../search/pages/search_services_page.dart';
 import '../../backup/pages/backup_page.dart';
 import '../../quick_phrase/pages/quick_phrases_page.dart';
 import '../../instruction_injection/pages/instruction_injection_page.dart';
@@ -232,19 +230,6 @@ class SettingsPage extends StatelessWidget {
               _iosDivider(context),
               _iosNavRow(
                 context,
-                icon: Lucide.Earth,
-                label: l10n.settingsPageSearch,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const SearchServicesPage(),
-                    ),
-                  );
-                },
-              ),
-              _iosDivider(context),
-              _iosNavRow(
-                context,
                 icon: Lucide.Volume2,
                 label: l10n.settingsPageTts,
                 onTap: () {
@@ -388,19 +373,6 @@ class SettingsPage extends StatelessWidget {
                   },
                 ),
               ],
-              _iosDivider(context),
-              _iosNavRow(
-                context,
-                icon: Lucide.Wrench,
-                label: l10n.toolSchemaSettingsPageTitle,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const ToolSchemaSettingsPage(),
-                    ),
-                  );
-                },
-              ),
               _iosDivider(context),
               _iosNavRow(
                 context,
