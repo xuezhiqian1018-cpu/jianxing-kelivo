@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/models/assistant.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/models/skills_binding.dart';
 import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/instruction_injection_provider.dart';
@@ -334,6 +335,15 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
           conversationOverride: skillBinding.skillIds,
         )
         .length;
+    // 当前窗口应用的预设名称（应用时存进会话 extras），没有就显示箭头。
+    final presetConvId = chat.currentConversationId ?? widget.conversationId;
+    final presetNameRaw = presetConvId == null
+        ? null
+        : chat.getConversation(presetConvId)?.extras[
+            ConversationPromptSettings.presetNameKey];
+    final presetName = presetNameRaw is String && presetNameRaw.trim().isNotEmpty
+        ? presetNameRaw.trim()
+        : null;
     final chevron = ToolsSheetRow.chevron(context);
     Widget selectionTrailing(int enabled, int total) => enabled == 0
         ? chevron
@@ -431,7 +441,7 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
             ),
           ),
         ],
-        // 简星 v8：加号菜单加「预设」入口
+        // 简星：加号菜单「预设」入口，右侧显示当前窗口所用预设名称。
         const SizedBox(height: 8),
         ToolsSheetRow(
           icon: Lucide.Layers,
@@ -447,7 +457,20 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
               ));
             });
           },
-          trailing: chevron,
+          trailing: presetName == null
+              ? chevron
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 130),
+                  child: Text(
+                    presetName!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                ),
         ),
         if (hasOcrModel) ...[
           const SizedBox(height: 8),
