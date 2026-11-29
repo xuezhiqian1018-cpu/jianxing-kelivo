@@ -174,8 +174,9 @@ class PresetItem {
     return null;
   }
 
-  /// 解析酒馆（SillyTavern）导出的预设 JSON。
-  /// 兼容：单个预设对象、预设数组，以及简星自身导出的格式。
+  /// 解析糯叽机小手机预设（.nuopreset.json）。
+  /// 结构：顶层 blocks[]（正文/开关/角色/名字）+ params{}（采样参数）。
+  /// marker 类型的分隔板块没有正文，跳过；按原顺序保留其余板块。
   static List<PresetItem> parseTavern(String content, String idPrefix) {
     final decoded = jsonDecode(content);
     final List<dynamic> candidates = decoded is List ? decoded : <dynamic>[decoded];
@@ -185,59 +186,29 @@ class PresetItem {
       final map = Map<String, dynamic>.from(c);
       final prompts = <PresetPrompt>[];
 
-      // 酒馆原生：prompts[] 定义 + prompt_order[] 决定启用和顺序
-      final rawPrompts = map['prompts'];
-      if (rawPrompts is List) {
-        final enabledById = <String, bool>{};
-        final orderById = <String, int>{};
-        final rawOrder = map['prompt_order'];
-        if (rawOrder is List && rawOrder.isNotEmpty) {
-          final first = rawOrder.first;
-          if (first is Map) {
-            final entries = first['order'];
-            if (entries is List) {
-              var index = 0;
-              for (final e in entries) {
-                if (e is! Map) continue;
-                final id = (e['identifier'] ?? '').toString();
-                if (id.isEmpty) continue;
-                enabledById[id] = e['enabled'] is bool ? e['enabled'] as bool : true;
-                orderById.putIfAbsent(id, () => index++);
-              }
-            }
-          }
-        }
+      // 小手机格式：blocks[] 定义，每个板块自带 enabled 与 role
+      final rawBlocks = map['blocks'];
+      if (rawBlocks is List) {
         var fallback = 0;
-        for (final p in rawPrompts) {
+        for (final p in rawBlocks) {
           if (p is! Map) continue;
           final pm = Map<String, dynamic>.from(p);
-          final identifier = (pm['identifier'] ?? pm['name'] ?? 'prompt_${fallback++}').toString();
-          // 酒馆每条提示词自己的 enabled 才是权威开关；
-          // 部分预设 prompt_order 只列少数条目，不能覆盖其余条目的开关。
-          final ownEnabled = pm['enabled'] is bool ? pm['enabled'] as bool : null;
-          final enabled = ownEnabled ?? enabledById[identifier] ?? (pm['marker'] == true ? false : true);
+          final identifier = (pm['id'] ?? pm['key'] ?? 'block_${fallback++}').toString();
+          final text = (pm['content'] ?? '').toString();
+          // marker 为分组分隔标题，没有正文，不进指令。
+          if (pm['type'] == 'marker' || text.trim().isEmpty) continue;
           prompts.add(PresetPrompt(
             identifier: identifier,
             name: (pm['name'] ?? identifier).toString(),
-            content: (pm['content'] ?? '').toString(),
+            content: text,
             role: (pm['role'] ?? 'system').toString(),
-            enabled: enabled,
-            systemPrompt: pm['system_prompt'] is bool ? pm['system_prompt'] as bool : false,
+            enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
+            systemPrompt: (pm['role'] ?? 'system').toString() == 'system',
           ));
         }
-        // 排序：prompt_order 里有的按它排；没有的保持在 prompts 里的原始顺序。
-        final originalIndex = <String, int>{};
-        for (var i = 0; i < prompts.length; i++) {
-          originalIndex.putIfAbsent(prompts[i].identifier, () => i);
-        }
-        prompts.sort((a, b) {
-          final ai = orderById[a.identifier] ?? (1000 + (originalIndex[a.identifier] ?? 0));
-          final bi = orderById[b.identifier] ?? (1000 + (originalIndex[b.identifier] ?? 0));
-          return ai.compareTo(bi);
-        });
       }
 
-      // 简星自身格式：systemPrompt 单字段
+      // 简星自身格式：systemPrompt 单字段（保留兼容已存预设）
       if (prompts.isEmpty && map['systemPrompt'] != null) {
         final system = map['systemPrompt'].toString();
         if (system.isNotEmpty) {
@@ -253,18 +224,23 @@ class PresetItem {
       }
       if (prompts.isEmpty) continue;
 
+      // 参数：小手机放在 params{}，顶层也兼容
+      final rawParams = map['params'];
+      final params = rawParams is Map ? Map<String, dynamic>.from(rawParams) : <String, dynamic>{};
+      double? paramNum(String key) => _num(params[key] ?? map[key]);
+
       out.add(PresetItem(
         id: '${idPrefix}_${DateTime.now().microsecondsSinceEpoch}_${out.length}',
-        name: (map['name'] ?? map['preset_name'] ?? '酒馆预设').toString(),
+        name: (map['name'] ?? '预设').toString(),
         prompts: prompts,
         temperature: _num(map['temperature'] ?? map['temperature_v2']),
-        topP: _num(map['top_p'] ?? map['topP']),
-        topK: _num(map['top_k'] ?? map['topK']),
-        repetitionPenalty: _num(map['repetition_penalty'] ?? map['repetitionPenalty']),
-        frequencyPenalty: _num(map['frequency_penalty'] ?? map['frequencyPenalty']),
-        presencePenalty: _num(map['presence_penalty'] ?? map['presencePenalty']),
-        maxTokens: _int(map['openai_max_tokens'] ?? map['max_tokens'] ?? map['maxTokens']),
-        maxContext: _int(map['openai_max_context'] ?? map['maxContext']),
+        topP: paramNum('topP'),
+        topK: paramNum('topK'),
+        repetitionPenalty: paramNum('repetitionPenalty'),
+        frequencyPenalty: paramNum('frequencyPenalty'),
+        presencePenalty: paramNum('presencePenalty'),
+        maxTokens: _int(map['maxTokens'] ?? map['openai_max_tokens'] ?? map['max_tokens']),
+        maxContext: _int(map['maxContext'] ?? map['openai_max_context']),
         rawJson: content,
       ));
     }
