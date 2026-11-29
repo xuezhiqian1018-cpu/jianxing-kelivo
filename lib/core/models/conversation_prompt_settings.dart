@@ -18,6 +18,9 @@ class ConversationPromptSettings {
   static const backgroundOpacityKey = 'prompt.backgroundOpacity';
   /// 简星 v9：酒馆预设的 Top K / 三种惩罚，JSON 字符串，走请求体透传。
   static const samplerBodyKey = 'prompt.samplerBody';
+  /// 简星：小手机预设里 user/assistant 角色的板块，JSON 数组字符串。
+  /// 应用预设时单独存这里，注入时按角色插到历史消息之前。
+  static const rolePreambleKey = 'prompt.rolePreamble';
 
   final String systemPrompt;
   final List<String> instructionIds;
