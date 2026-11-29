@@ -11,6 +11,7 @@ import '../../../core/services/api/request_image_context.dart';
 import '../../intelligent_ui/host/ui_context_submission.dart';
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
 import 'dart:async';
+import 'dart:convert';
 import '../../../core/models/quote_ref.dart';
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
@@ -1260,6 +1261,28 @@ class MessageGenerationService {
       );
     }
 
+    // 简星 v9：会话级酒馆采样参数（Top K / 三种惩罚）合并进请求体透传。
+    Map<String, dynamic>? _extraBody;
+    final _assistantBody = generationController.buildCustomBody(assistant);
+    final _samplerRaw = _conv?.extras[ConversationPromptSettings.samplerBodyKey];
+    Map<String, dynamic>? _samplerBody;
+    if (_samplerRaw is String && _samplerRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(_samplerRaw);
+        if (decoded is Map) {
+          _samplerBody = decoded.map(
+            (k, v) => MapEntry<String, dynamic>(k.toString(), v),
+          );
+        }
+      } catch (_) {}
+    }
+    if (_assistantBody != null || _samplerBody != null) {
+      _extraBody = <String, dynamic>{
+        ...?_assistantBody,
+        ...?_samplerBody,
+      };
+    }
+
     return stream_ctrl.GenerationContext(
       assistantMessage: assistantMessage,
       imageContext: prepared.imageContext
@@ -1284,7 +1307,7 @@ class MessageGenerationService {
         conversationId: assistantMessage.conversationId,
         customHeaders: generationController.buildCustomHeaders(assistant),
       ),
-      extraBody: generationController.buildCustomBody(assistant),
+      extraBody: _extraBody,
       serviceTier: ConversationResponseSpeed.requestTier(
         chatService.getConversation(assistantMessage.conversationId),
         settings.getProviderConfig(providerKey),
