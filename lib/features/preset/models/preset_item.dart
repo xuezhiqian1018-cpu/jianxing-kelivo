@@ -89,6 +89,34 @@ class PresetItem {
       .map((p) => p.content.trim())
       .join('\n\n');
 
+  /// 只取 system 角色的已启用条目，作为窗口 system 指令。
+  /// user/assistant 板块由 [rolePreambleJson] 按角色单独注入，不进 system。
+  String get systemCombinedPrompt => prompts
+      .where(
+        (p) =>
+            p.enabled &&
+            p.content.trim().isNotEmpty &&
+            p.role == 'system',
+      )
+      .map((p) => p.content.trim())
+      .join('\n\n');
+
+  /// 已启用的非 system 条目，序列化为按角色注入的帧数组。
+  String get rolePreambleJson => jsonEncode(
+        prompts
+            .where(
+              (p) =>
+                  p.enabled &&
+                  p.content.trim().isNotEmpty &&
+                  p.role != 'system',
+            )
+            .map((p) => {
+                  'role': p.role == 'assistant' ? 'assistant' : 'user',
+                  'content': p.content.trim(),
+                })
+            .toList(),
+      );
+
   int get enabledPromptCount => prompts.where((p) => p.enabled).length;
   int get paramCount => [
     temperature, topP, topK, repetitionPenalty, frequencyPenalty,
