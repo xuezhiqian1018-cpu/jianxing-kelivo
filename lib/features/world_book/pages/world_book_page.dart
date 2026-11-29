@@ -83,6 +83,17 @@ class _WorldBookPageState extends State<WorldBookPage> {
     }
   }
 
+  Future<Uint8List?> _readPickedFileBytes(PlatformFile file) async {
+    if (file.bytes != null && file.bytes!.isNotEmpty) return file.bytes!;
+    final path = file.path;
+    if (path == null || path.isEmpty) return null;
+    try {
+      return await File(path).readAsBytes();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _importBookFromFile({String? groupId}) async {
     Haptics.light();
     final l10n = AppLocalizations.of(context)!;
@@ -95,7 +106,8 @@ class _WorldBookPageState extends State<WorldBookPage> {
       result = await FilePicker.platform.pickFiles(
         allowMultiple: false,
         type: FileType.custom,
-        allowedExtensions: const ['json'],
+        // 简星 v9：世界书支持 json / docx / txt 三种格式。
+        allowedExtensions: const ['json', 'docx', 'txt'],
         withData: true,
       );
     } catch (_) {
@@ -104,30 +116,58 @@ class _WorldBookPageState extends State<WorldBookPage> {
 
     if (result == null || result.files.isEmpty) return;
     final file = result.files.first;
-    final content = await _readPickedFileAsString(file);
+    final ext = file.extension?.toLowerCase() ??
+        file.name.split('.').last.toLowerCase();
+
+    WorldBookImportResult? imported;
+    if (ext == 'docx') {
+      final bytes = await _readPickedFileBytes(file);
+      if (bytes == null) {
+        showAppSnackBar(
+          context,
+          message: '读取 docx 失败',
+          type: NotificationType.error,
+        );
+        return;
+      }
+      imported = parseDocxWorldBook(bytes, fileName: file.name);
+    } else if (ext == 'txt') {
+      final content = await _readPickedFileAsString(file);
+      if (content == null || content.trim().isEmpty) {
+        showAppSnackBar(
+          context,
+          message: l10n.assistantEditSystemPromptImportEmpty,
+          type: NotificationType.warning,
+        );
+        return;
+      }
+      imported = parsePlainTextWorldBook(content, fileName: file.name);
+    } else {
+      final content = await _readPickedFileAsString(file);
+      if (!mounted) return;
+      if (content == null || content.trim().isEmpty) {
+        showAppSnackBar(
+          context,
+          message: l10n.assistantEditSystemPromptImportEmpty,
+          type: NotificationType.warning,
+        );
+        return;
+      }
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(content);
+      } catch (_) {
+        showAppSnackBar(
+          context,
+          message: l10n.mcpJsonEditParseFailed,
+          type: NotificationType.error,
+        );
+        return;
+      }
+      imported = parseWorldBookImport(decoded, fileName: file.name);
+    }
+
     if (!mounted) return;
-    if (content == null || content.trim().isEmpty) {
-      showAppSnackBar(
-        context,
-        message: l10n.assistantEditSystemPromptImportEmpty,
-        type: NotificationType.warning,
-      );
-      return;
-    }
-
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(content);
-    } catch (_) {
-      showAppSnackBar(
-        context,
-        message: l10n.mcpJsonEditParseFailed,
-        type: NotificationType.error,
-      );
-      return;
-    }
-
-    final imported = parseWorldBookImport(decoded, fileName: file.name);
     if (imported == null) {
       showAppSnackBar(
         context,
