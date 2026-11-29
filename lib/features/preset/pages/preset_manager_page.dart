@@ -3,14 +3,18 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/preset_item.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
+import '../../../core/services/chat/chat_service.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_font_weights.dart';
 
-/// 简星：预设（设置里新建/导入/编辑，窗口里启用）。白灰黑，结构照世界书页。
+/// 简星 v9：预设（酒馆完整格式）。设置里新建/导入/编辑，窗口里启用。
 class PresetManagerPage extends StatefulWidget {
   const PresetManagerPage({super.key});
 
@@ -79,91 +83,42 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     }
   }
 
-  /// 手动新建/编辑预设：名称+系统提示词+温度+TopP。
-  Future<void> _edit({PresetItem? existing, int? index}) async {
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final promptCtrl = TextEditingController(text: existing?.systemPrompt ?? '');
-    final tempCtrl = TextEditingController(
-      text: existing?.temperature?.toString() ?? '',
-    );
-    final topPCtrl = TextEditingController(
-      text: existing?.topP?.toString() ?? '',
-    );
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? '新建预设' : '编辑预设'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: '名称'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: promptCtrl,
-                maxLines: 6,
-                decoration: const InputDecoration(
-                  labelText: '系统提示词',
-                  alignLabelWithHint: true,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: tempCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: '温度'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: topPCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Top P'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('保存'),
-          ),
-        ],
+  Future<void> _openDetail(int index) async {
+    final updated = await Navigator.of(context).push<PresetItem>(
+      MaterialPageRoute<PresetItem>(
+        builder: (_) => _PresetDetailPage(preset: _items[index]),
       ),
     );
-    if (result != true) return;
-    final name = nameCtrl.text.trim().isEmpty ? '未命名预设' : nameCtrl.text.trim();
-    final item = PresetItem(
-      id: existing?.id ?? 'custom_${DateTime.now().microsecondsSinceEpoch}',
-      name: name,
-      systemPrompt: promptCtrl.text,
-      temperature: double.tryParse(tempCtrl.text.trim()),
-      topP: double.tryParse(topPCtrl.text.trim()),
-      rawJson: existing?.rawJson ?? '',
+    if (updated != null) {
+      setState(() => _items[index] = updated);
+      await _save();
+    }
+  }
+
+  Future<void> _create() async {
+    final preset = PresetItem(
+      id: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+      name: '新预设',
+      prompts: [
+        PresetPrompt(
+          identifier: 'main',
+          name: '主提示词',
+          content: '',
+          role: 'system',
+          enabled: true,
+          systemPrompt: true,
+        ),
+      ],
     );
-    setState(() {
-      if (index != null) {
-        _items[index] = item;
-      } else {
-        _items.add(item);
-      }
-    });
-    await _save();
-    _toast('已保存');
+    final created = await Navigator.of(context).push<PresetItem>(
+      MaterialPageRoute<PresetItem>(
+        builder: (_) => _PresetDetailPage(preset: preset, isNew: true),
+      ),
+    );
+    if (created != null) {
+      setState(() => _items.add(created));
+      await _save();
+    }
   }
 
   void _toast(String msg) {
@@ -190,7 +145,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
             icon: Lucide.Plus,
             minSize: 44,
             tooltip: '新建预设',
-            onTap: () => _edit(),
+            onTap: _create,
           ),
         ],
       ),
@@ -203,7 +158,8 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                 children: [
                   Icon(Lucide.Layers, size: 52, color: cs.onSurfaceVariant.withValues(alpha: .5)),
                   const SizedBox(height: 12),
-                  Text('暂无预设', style: TextStyle(color: cs.onSurfaceVariant)),
+                  Text('暂无预设，点右上角导入酒馆 JSON 或新建',
+                      style: TextStyle(color: cs.onSurfaceVariant)),
                 ],
               ),
             )
@@ -222,53 +178,396 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      item.systemPrompt.isEmpty ? '无系统提示词' : item.systemPrompt,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      '${item.prompts.length} 条提示词 · ${item.paramCount} 项参数',
                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                     ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: '编辑预设',
-                          icon: Icon(Lucide.Pencil, color: cs.onSurfaceVariant),
-                          onPressed: () => _edit(existing: item, index: i),
-                        ),
-                        IconButton(
-                          tooltip: '删除预设',
-                          icon: Icon(Lucide.Trash2, color: cs.error),
-                          onPressed: () async {
-                            final ok = await showDialog<bool>(
-                              context: context,
-                              builder: (ctx) => AlertDialog(
-                                title: const Text('删除预设'),
-                                content: Text('确定删除「${item.name}」？'),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, false),
-                                    child: const Text('取消'),
-                                  ),
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(ctx, true),
-                                    child: const Text('删除'),
-                                  ),
-                                ],
+                    trailing: IconButton(
+                      tooltip: '删除预设',
+                      icon: Icon(Lucide.Trash2, color: cs.error),
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('删除预设'),
+                            content: Text('确定删除「${item.name}」？'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('取消'),
                               ),
-                            );
-                            if (ok == true) {
-                              setState(() => _items.removeAt(i));
-                              await _save();
-                            }
-                          },
-                        ),
-                      ],
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('删除'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok == true) {
+                          setState(() => _items.removeAt(i));
+                          await _save();
+                        }
+                      },
                     ),
-                    onTap: () => _edit(existing: item, index: i),
+                    onTap: () => _openDetail(i),
                   ),
                 );
               },
             ),
+    );
+  }
+}
+
+/// 预设详情：采样参数 + 提示词条目；可改、可开关、可应用到本窗口。
+class _PresetDetailPage extends StatefulWidget {
+  const _PresetDetailPage({required this.preset, this.isNew = false});
+  final PresetItem preset;
+  final bool isNew;
+
+  @override
+  State<_PresetDetailPage> createState() => _PresetDetailPageState();
+}
+
+class _PresetDetailPageState extends State<_PresetDetailPage> {
+  late String _name = widget.preset.name;
+  late List<PresetPrompt> _prompts = List<PresetPrompt>.from(widget.preset.prompts);
+  late final _tempCtrl = TextEditingController(text: _s(widget.preset.temperature));
+  late final _topPCtrl = TextEditingController(text: _s(widget.preset.topP));
+  late final _topKCtrl = TextEditingController(text: _s(widget.preset.topK));
+  late final _repCtrl = TextEditingController(text: _s(widget.preset.repetitionPenalty));
+  late final _freqCtrl = TextEditingController(text: _s(widget.preset.frequencyPenalty));
+  late final _presCtrl = TextEditingController(text: _s(widget.preset.presencePenalty));
+  late final _maxTokCtrl = TextEditingController(text: _s(widget.preset.maxTokens));
+  late final _maxCtxCtrl = TextEditingController(text: _s(widget.preset.maxContext));
+
+  static String _s(Object? v) => v == null ? '' : v.toString();
+
+  @override
+  void dispose() {
+    _tempCtrl.dispose();
+    _topPCtrl.dispose();
+    _topKCtrl.dispose();
+    _repCtrl.dispose();
+    _freqCtrl.dispose();
+    _presCtrl.dispose();
+    _maxTokCtrl.dispose();
+    _maxCtxCtrl.dispose();
+    super.dispose();
+  }
+
+  PresetItem _buildPreset() => PresetItem(
+    id: widget.preset.id,
+    name: _name.trim().isEmpty ? '未命名预设' : _name.trim(),
+    prompts: _prompts,
+    temperature: double.tryParse(_tempCtrl.text.trim()),
+    topP: double.tryParse(_topPCtrl.text.trim()),
+    topK: double.tryParse(_topKCtrl.text.trim()),
+    repetitionPenalty: double.tryParse(_repCtrl.text.trim()),
+    frequencyPenalty: double.tryParse(_freqCtrl.text.trim()),
+    presencePenalty: double.tryParse(_presCtrl.text.trim()),
+    maxTokens: int.tryParse(_maxTokCtrl.text.trim()),
+    maxContext: int.tryParse(_maxCtxCtrl.text.trim()),
+    rawJson: widget.preset.rawJson,
+  );
+
+  void _saveBack() => Navigator.of(context).pop(_buildPreset());
+
+  Future<void> _rename() async {
+    final ctrl = TextEditingController(text: _name);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名预设'),
+        content: TextField(controller: ctrl, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) setState(() => _name = ctrl.text.trim());
+  }
+
+  Future<void> _editPrompt(int index) async {
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => _PromptTextPage(
+          title: _prompts[index].name.isEmpty ? '提示词' : _prompts[index].name,
+          initial: _prompts[index].content,
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      setState(() {
+        _prompts[index] = _prompts[index].copyWith(content: result);
+      });
+    }
+  }
+
+  Future<void> _addPrompt() async {
+    final nameCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('新增提示词条目'),
+        content: TextField(
+          controller: nameCtrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '名称'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('添加')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() => _prompts.add(PresetPrompt(
+        identifier: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+        name: nameCtrl.text.trim().isEmpty ? '新条目' : nameCtrl.text.trim(),
+        content: '',
+        role: 'system',
+        enabled: true,
+      )));
+    }
+  }
+
+  Future<void> _applyToConversation() async {
+    final chat = context.read<ChatService>();
+    final convId = chat.currentConversationId;
+    if (convId == null || convId.isEmpty) {
+      _toast('当前没有打开的窗口');
+      return;
+    }
+    final preset = _buildPreset();
+    await chat.updateConversationExtras(convId, (extras) {
+      final next = Map<String, dynamic>.from(extras);
+      void put(String key, Object? value) {
+        if (value == null) {
+          next.remove(key);
+        } else {
+          next[key] = value;
+        }
+      }
+
+      if (preset.combinedPrompt.trim().isEmpty) {
+        next.remove(ConversationPromptSettings.systemPromptKey);
+      } else {
+        next[ConversationPromptSettings.systemPromptKey] = preset.combinedPrompt;
+      }
+      put(ConversationPromptSettings.temperatureKey, preset.temperature);
+      put(ConversationPromptSettings.topPKey, preset.topP);
+      put(ConversationPromptSettings.maxTokensKey, preset.maxTokens);
+      put(ConversationPromptSettings.contextMessageSizeKey, preset.maxContext);
+      // Top K 与三种惩罚走额外请求体，按会话透传给模型接口。
+      final sampler = <String, dynamic>{
+        if (preset.topK != null) 'top_k': preset.topK!.round(),
+        if (preset.repetitionPenalty != null) 'repetition_penalty': preset.repetitionPenalty,
+        if (preset.frequencyPenalty != null) 'frequency_penalty': preset.frequencyPenalty,
+        if (preset.presencePenalty != null) 'presence_penalty': preset.presencePenalty,
+      };
+      if (sampler.isEmpty) {
+        next.remove(ConversationPromptSettings.samplerBodyKey);
+      } else {
+        next[ConversationPromptSettings.samplerBodyKey] = jsonEncode(sampler);
+      }
+      return next;
+    });
+    _saveBack();
+    if (mounted) _toast('已应用到本窗口');
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Widget _sectionTitle(BuildContext context, String text) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 4),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 11, fontWeight: AppFontWeights.emphasis, color: cs.onSurfaceVariant),
+      ),
+    );
+  }
+
+  Widget _numRow(BuildContext context, String label, TextEditingController ctrl) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13, color: cs.onSurface))),
+          SizedBox(
+            width: 120,
+            child: TextField(
+              controller: ctrl,
+              textAlign: TextAlign.end,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*$'))],
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: '默认',
+                hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                border: UnderlineInputBorder(borderSide: BorderSide(color: cs.outlineVariant)),
+              ),
+              style: TextStyle(fontSize: 13, color: cs.onSurface),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_name, style: const TextStyle(fontSize: 15)),
+        actions: [
+          IconButton(
+            tooltip: '重命名',
+            icon: Icon(Lucide.Pencil, size: 18, color: cs.onSurfaceVariant),
+            onPressed: _rename,
+          ),
+          TextButton(onPressed: _saveBack, child: const Text('保存')),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+        children: [
+          _sectionTitle(context, '采样参数'),
+          _numRow(context, '温度', _tempCtrl),
+          _numRow(context, 'Top P', _topPCtrl),
+          _numRow(context, 'Top K', _topKCtrl),
+          _numRow(context, '重复惩罚', _repCtrl),
+          _numRow(context, '频率惩罚', _freqCtrl),
+          _numRow(context, '存在惩罚', _presCtrl),
+          _numRow(context, '最大输出 token 数', _maxTokCtrl),
+          _numRow(context, '最大上下文', _maxCtxCtrl),
+          _sectionTitle(context, '提示词条目'),
+          ..._prompts.asMap().entries.map((entry) {
+            final i = entry.key;
+            final p = entry.value;
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: IosCardPress(
+                baseColor: cs.surface,
+                borderRadius: BorderRadius.circular(10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                onTap: () => _editPrompt(i),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(p.name.isEmpty ? '条目' : p.name,
+                              style: TextStyle(fontSize: 13, color: cs.onSurface)),
+                          Text(
+                            p.content.trim().isEmpty ? '（空，点进去写）' : p.content.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(Lucide.ChevronRight, size: 16, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Switch(
+                      value: p.enabled,
+                      onChanged: (v) => setState(() => _prompts[i] = p.copyWith(enabled: v)),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _addPrompt,
+              icon: Icon(Lucide.Plus, size: 15, color: cs.onSurfaceVariant),
+              label: Text('新增条目', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ),
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _applyToConversation,
+              child: const Text('应用到本窗口'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 提示词条目全文编辑页。
+class _PromptTextPage extends StatefulWidget {
+  const _PromptTextPage({required this.title, required this.initial});
+  final String title;
+  final String initial;
+
+  @override
+  State<_PromptTextPage> createState() => _PromptTextPageState();
+}
+
+class _PromptTextPageState extends State<_PromptTextPage> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title, style: const TextStyle(fontSize: 15)),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios, size: 18),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_ctrl.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(14),
+        child: TextField(
+          controller: _ctrl,
+          maxLines: null,
+          expands: true,
+          textAlignVertical: TextAlignVertical.top,
+          keyboardType: TextInputType.multiline,
+          decoration: InputDecoration(
+            hintText: '这一条提示词的正文',
+            hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            filled: true,
+            fillColor: cs.surfaceContainerLowest,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide.none,
+            ),
+          ),
+          style: TextStyle(fontSize: 14, color: cs.onSurface, height: 1.5),
+        ),
+      ),
     );
   }
 }
