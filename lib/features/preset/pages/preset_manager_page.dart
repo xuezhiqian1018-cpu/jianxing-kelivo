@@ -361,6 +361,8 @@ class _PresetDetailPageState extends State<_PresetDetailPage> {
       } else {
         next[ConversationPromptSettings.rolePreambleKey] = preamble;
       }
+      // 记下当前窗口用的预设名称，供加号菜单「预设」行右侧显示。
+      next[ConversationPromptSettings.presetNameKey] = preset.name;
       put(ConversationPromptSettings.temperatureKey, preset.temperature);
       put(ConversationPromptSettings.topPKey, preset.topP);
       put(ConversationPromptSettings.maxTokensKey, preset.maxTokens);
