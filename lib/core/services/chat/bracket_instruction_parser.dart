@@ -1,8 +1,9 @@
 /// 简星：括号指令解析。
 ///
-/// 用户在输入里用圆括号写的内容不当作说出来的话：
-///  - 含「user设定」「用户设定」「user setting」的括号 -> 写入当前窗口的 user 设定（持久）
-///  - 其它括号 -> 当作本轮底层指令，只在本次生成注入，不显示
+/// 用户在输入里写的括号内容不当作说出来的话：
+///  - 【方括号】-> 用户设定补充，累加进当前窗口的 user 设定（持久，可看可改）
+///  - （圆括号）-> 本轮剧情指令，只在本次生成注入，不显示、用完即清
+///  - 兼容旧写法：圆括号里带「用户设定/机主设定」等字样，也当设定补充
 class BracketSegment {
   const BracketSegment({
     required this.visibleText,
@@ -15,7 +16,8 @@ class BracketSegment {
 }
 
 class BracketInstructionParser {
-  static final _paren = RegExp(r'[（(]([^（()）]*)[）)]');
+  // 方括号【】与圆括号（）/() 都识别；两类括号都不嵌套。
+  static final _bracket = RegExp(r'【([^【】]*)】|[（(]([^（()）]*)[）)]');
 
   static bool _isUserSetting(String text) {
     final t = text.toLowerCase();
@@ -26,26 +28,38 @@ class BracketInstructionParser {
         t.contains('机主设定');
   }
 
+  static String _stripSettingLabel(String text) => text
+      .replaceAll(
+        RegExp(
+          r'^(user设定|用户设定|用户的设定|机主设定|user\s*setting)\s*[:：]?\s*',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .trim();
+
   static BracketSegment parse(String raw) {
     final visible = StringBuffer();
     final settings = StringBuffer();
     final instructions = StringBuffer();
     int cursor = 0;
-    for (final m in _paren.allMatches(raw)) {
+    for (final m in _bracket.allMatches(raw)) {
       visible.write(raw.substring(cursor, m.start));
-      final inner = m.group(1)?.trim() ?? '';
-      if (inner.isNotEmpty) {
-        if (_isUserSetting(inner)) {
-          var value = inner
-              .replaceAll(RegExp(r'^(user设定|用户设定|用户的设定|机主设定|user\s*setting)\s*[:：]?\s*', caseSensitive: false), '')
-              .trim();
-          if (value.isNotEmpty) {
-            if (settings.isNotEmpty) settings.writeln();
-            settings.write(value);
-          }
+      final square = m.group(1)?.trim() ?? '';
+      final round = m.group(2)?.trim() ?? '';
+      if (square.isNotEmpty) {
+        // 【方括号】一律算用户设定补充
+        if (settings.isNotEmpty) settings.writeln();
+        settings.write(_stripSettingLabel(square));
+      } else if (round.isNotEmpty) {
+        if (_isUserSetting(round)) {
+          // 兼容旧写法：圆括号带设定字样的仍当设定补充
+          if (settings.isNotEmpty) settings.writeln();
+          settings.write(_stripSettingLabel(round));
         } else {
+          // 其它圆括号一律当本轮剧情指令
           if (instructions.isNotEmpty) instructions.writeln();
-          instructions.write(inner);
+          instructions.write(round);
         }
       }
       cursor = m.end;
@@ -61,11 +75,13 @@ class BracketInstructionParser {
     );
   }
 
-  /// 把新解析出的 user 设定合并进已有设定（相同的整段替换，不同则追加）。
+  /// 把新解析出的设定合并进已有设定：累加（新的接在旧的后面），相同则不重复。
   static String mergeUserSetting(String existing, String addition) {
-    if (addition.isEmpty) return existing;
-    if (existing.isEmpty) return addition;
-    if (existing.contains(addition)) return existing;
-    return '\n';
+    final add = addition.trim();
+    if (add.isEmpty) return existing;
+    final cur = existing.trim();
+    if (cur.isEmpty) return add;
+    if (cur.contains(add)) return existing;
+    return '$cur\n$add';
   }
 }
