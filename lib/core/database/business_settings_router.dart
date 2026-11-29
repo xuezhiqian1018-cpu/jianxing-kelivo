@@ -38,6 +38,11 @@ final class BusinessKeyRegistry {
   static const creationWaitGameKey = 'creation_wait_game_v1';
 
   static const localOnlyKeys = <String>{
+    // 简星自建 key：只留在 SharedPreferences，绝不参与业务迁移清理。
+    // 否则启动迁移引擎会把它们当 unknownPreference 删除，导致预设/图标皮肤丢失。
+    'jianxing.presets.v1',
+    'jianxing.presets.v1.backup',
+    'jianxing.icon_skin',
     'window_width_v1',
     'window_height_v1',
     'window_pos_x_v1',
