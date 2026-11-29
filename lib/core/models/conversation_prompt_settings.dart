@@ -16,6 +16,8 @@ class ConversationPromptSettings {
   static const contextMessageSizeKey = 'prompt.contextMessageSize';
   static const backgroundImageKey = 'prompt.backgroundImage';
   static const backgroundOpacityKey = 'prompt.backgroundOpacity';
+  /// 简星 v9：酒馆预设的 Top K / 三种惩罚，JSON 字符串，走请求体透传。
+  static const samplerBodyKey = 'prompt.samplerBody';
 
   final String systemPrompt;
   final List<String> instructionIds;
