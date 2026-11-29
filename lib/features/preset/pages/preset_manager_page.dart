@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,6 +20,10 @@ class PresetManagerPage extends StatefulWidget {
   const PresetManagerPage({super.key});
 
   static const storageKey = 'jianxing.presets.v1';
+  /// 简星 v9j：主份的镜像备份。更新/意外清空主份时从这里恢复。
+  static const backupKey = 'jianxing.presets.v1.backup';
+  /// 简星 v9j：文件名备份（应用私有目录，覆盖安装保留），第三重保险。
+  static const backupFileName = 'jianxing_presets_backup.json';
 
   @override
   State<PresetManagerPage> createState() => _PresetManagerPageState();
@@ -34,30 +39,78 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     _load();
   }
 
+  /// 把 JSON 字符串列表解析成预设列表，解析失败的单条跳过。
+  List<PresetItem> _decode(List<String> raw) => raw
+      .map((s) {
+        try {
+          return PresetItem.fromJson(
+            Map<String, dynamic>.from(jsonDecode(s) as Map),
+          );
+        } catch (_) {
+          return null;
+        }
+      })
+      .whereType<PresetItem>()
+      .toList();
+
+  /// 应用私有目录下的备份文件（覆盖安装保留，跟随包名）。
+  Future<File> _backupFile() async {
+    final dir = await getApplicationDocumentsDirectory();
+    return File('${dir.path}/${PresetManagerPage.backupFileName}');
+  }
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getStringList(PresetManagerPage.storageKey) ?? const [];
-    _items = raw
-        .map((s) {
-          try {
-            return PresetItem.fromJson(
-              Map<String, dynamic>.from(jsonDecode(s) as Map),
-            );
-          } catch (_) {
-            return null;
+    List<String> raw = prefs.getStringList(PresetManagerPage.storageKey) ?? const [];
+    var items = _decode(raw);
+
+    // 主份空 → 依次尝试备份 key、备份文件，任一恢复即回写主份。
+    if (items.isEmpty) {
+      final backupRaw = prefs.getStringList(PresetManagerPage.backupKey) ?? const [];
+      items = _decode(backupRaw);
+      if (items.isNotEmpty) {
+        raw = backupRaw;
+      } else {
+        try {
+          final f = await _backupFile();
+          if (await f.exists()) {
+            final decoded = jsonDecode(await f.readAsString());
+            if (decoded is List) {
+              final fileRaw = decoded.whereType<String>().toList();
+              final fileItems = _decode(fileRaw);
+              if (fileItems.isNotEmpty) {
+                items = fileItems;
+                raw = fileRaw;
+              }
+            }
           }
-        })
-        .whereType<PresetItem>()
-        .toList();
+        } catch (_) {
+          // 文件备份损坏/不可读时忽略，不影响主流程。
+        }
+      }
+      // 从备份恢复到主份，保证下次直接从主份读。
+      if (items.isNotEmpty) {
+        await prefs.setStringList(PresetManagerPage.storageKey, raw);
+      }
+    }
+
+    _items = items;
     if (mounted) setState(() => _loaded = true);
   }
 
   Future<void> _save() async {
+    final encoded = _items.map((e) => jsonEncode(e.toJson())).toList();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      PresetManagerPage.storageKey,
-      _items.map((e) => jsonEncode(e.toJson())).toList(),
-    );
+    // 主份 + 备份 key 同写。
+    await prefs.setStringList(PresetManagerPage.storageKey, encoded);
+    await prefs.setStringList(PresetManagerPage.backupKey, encoded);
+    // 第三重：写文件备份，失败不影响主流程。
+    try {
+      final f = await _backupFile();
+      await f.writeAsString(jsonEncode(encoded));
+    } catch (_) {
+      // 文件写入失败（权限/空间）时忽略，前两份仍在。
+    }
   }
 
   Future<void> _import() async {
