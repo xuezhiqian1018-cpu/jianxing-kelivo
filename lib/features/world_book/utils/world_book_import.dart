@@ -301,16 +301,12 @@ String? extractDocxText(List<int> bytes) {
     final content = doc.content as List<int>;
     final xmlText = utf8.decode(content);
     final document = XmlDocument.parse(xmlText);
-    final ns = document.rootElement.namespaceUri;
     final buffer = StringBuffer();
-    for (final para in document.findAllElements(
-      'p',
-      namespace: ns.isEmpty ? null : ns,
-    )) {
-      final line = para.findAllElements(
-        't',
-        namespace: ns.isEmpty ? null : ns,
-      ).map((node) => node.innerText).join();
+    for (final para in document.findAllElements('p', namespace: '*')) {
+      final line = para
+          .findAllElements('t', namespace: '*')
+          .map((node) => node.innerText)
+          .join();
       buffer.writeln(line);
     }
     final text = buffer.toString().trim();
