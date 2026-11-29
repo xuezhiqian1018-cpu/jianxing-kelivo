@@ -18,7 +18,7 @@ enum MemoryWriteScope {
 
 class Assistant {
   static const int defaultRecentChatsSummaryMessageCount = 5;
-  static const int defaultMemoryOrganizeEveryNTurns = 10;
+  static const int defaultMemoryOrganizeEveryNTurns = 6;
   static const int minMemoryOrganizeEveryNTurns = 1;
   static const int maxMemoryOrganizeEveryNTurns = 20;
   static const double defaultTemperature = 1.0;
@@ -139,12 +139,12 @@ class Assistant {
     this.customBody = const <Map<String, String>>[],
     this.enableMemory = false,
     this.memoryFullInjectionTypes = const {},
-    this.autoOrganizeMemory = false,
+    this.autoOrganizeMemory = true,
     this.memoryOrganizeEveryNTurns = defaultMemoryOrganizeEveryNTurns,
     this.memorySmartAddMode = MemorySmartAddMode.batched,
     this.memoryWriteScope = MemoryWriteScope.alwaysGlobal,
-    this.allowPastConversationRecall = false,
-    this.generateConversationSummary = false,
+    this.allowPastConversationRecall = true,
+    this.generateConversationSummary = true,
     this.recentChatsSummaryMessageCount = defaultRecentChatsSummaryMessageCount,
     this.appendCurrentTimeToUserMessage = false,
     this.useIso8601TimeFormat = false,
@@ -451,7 +451,9 @@ class Assistant {
             false,
       ),
     ),
-    autoOrganizeMemory: json['autoOrganizeMemory'] as bool? ?? false,
+    // 简星：窗口记忆默认生效——老角色数据里存的是 false，这里强制打开，
+    // 否则升级后老角色依然不写窗口摘要，等于没改。
+    autoOrganizeMemory: true,
     memoryOrganizeEveryNTurns: (() {
       final raw = (json['memoryOrganizeEveryNTurns'] as num?)?.toInt();
       if (raw == null ||
@@ -467,13 +469,9 @@ class Assistant {
     memoryWriteScope: memoryWriteScopeFromString(
       json['memoryWriteScope'] as String?,
     ),
-    // Legacy `enableRecentChatsReference` maps onto allowPastConversationRecall.
-    allowPastConversationRecall:
-        json['allowPastConversationRecall'] as bool? ??
-        json['enableRecentChatsReference'] as bool? ??
-        false,
-    generateConversationSummary:
-        json['generateConversationSummary'] as bool? ?? false,
+    // 简星：窗口记忆总闸强制打开（含老角色），保证对话摘要持续写入当前窗口。
+    allowPastConversationRecall: true,
+    generateConversationSummary: true,
     recentChatsSummaryMessageCount: (() {
       final raw = (json['recentChatsSummaryMessageCount'] as num?)?.toInt();
       if (raw == null || raw < 1) {
