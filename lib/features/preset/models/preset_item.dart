@@ -212,17 +212,29 @@ class PresetItem {
           if (p is! Map) continue;
           final pm = Map<String, dynamic>.from(p);
           final identifier = (pm['identifier'] ?? pm['name'] ?? 'prompt_${fallback++}').toString();
+          // 酒馆每条提示词自己的 enabled 才是权威开关；
+          // 部分预设 prompt_order 只列少数条目，不能覆盖其余条目的开关。
+          final ownEnabled = pm['enabled'] is bool ? pm['enabled'] as bool : null;
+          final enabled = ownEnabled ?? enabledById[identifier] ?? (pm['marker'] == true ? false : true);
           prompts.add(PresetPrompt(
             identifier: identifier,
             name: (pm['name'] ?? identifier).toString(),
             content: (pm['content'] ?? '').toString(),
             role: (pm['role'] ?? 'system').toString(),
-            enabled: enabledById[identifier] ?? (pm['marker'] == true ? false : true),
+            enabled: enabled,
             systemPrompt: pm['system_prompt'] is bool ? pm['system_prompt'] as bool : false,
           ));
         }
-        prompts.sort((a, b) =>
-            (orderById[a.identifier] ?? 999).compareTo(orderById[b.identifier] ?? 999));
+        // 排序：prompt_order 里有的按它排；没有的保持在 prompts 里的原始顺序。
+        final originalIndex = <String, int>{};
+        for (var i = 0; i < prompts.length; i++) {
+          originalIndex.putIfAbsent(prompts[i].identifier, () => i);
+        }
+        prompts.sort((a, b) {
+          final ai = orderById[a.identifier] ?? (1000 + (originalIndex[a.identifier] ?? 0));
+          final bi = orderById[b.identifier] ?? (1000 + (originalIndex[b.identifier] ?? 0));
+          return ai.compareTo(bi);
+        });
       }
 
       // 简星自身格式：systemPrompt 单字段
