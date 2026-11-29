@@ -21,8 +21,15 @@ class ConversationPromptSettings {
   /// 简星：小手机预设里 user/assistant 角色的板块，JSON 数组字符串。
   /// 应用预设时单独存这里，注入时按角色插到历史消息之前。
   static const rolePreambleKey = 'prompt.rolePreamble';
+  /// 简星：当前窗口应用的预设名称，只用于加号菜单「预设」行右侧显示。
+  static const presetNameKey = 'prompt.presetName';
+  /// 简星：本窗口是否启用系统提示（指令/预设）。会话级开关，默认关，
+  /// 必须在对话设置里手动打开，指令与预设才会发给模型。
+  static const systemPromptEnabledKey = 'prompt.systemPromptEnabled';
 
   final String systemPrompt;
+  /// 本窗口是否启用系统提示（指令/预设），默认关，手动开启才生效。
+  final bool systemPromptEnabled;
   final List<String> instructionIds;
   final List<String> worldBookIds;
   final String userSetting;
@@ -38,6 +45,7 @@ class ConversationPromptSettings {
 
   const ConversationPromptSettings({
     this.systemPrompt = '',
+    this.systemPromptEnabled = false,
     this.instructionIds = const [],
     this.worldBookIds = const [],
     this.userSetting = '',
@@ -85,6 +93,7 @@ class ConversationPromptSettings {
       systemPrompt: extras[systemPromptKey] is String
           ? extras[systemPromptKey] as String
           : '',
+      systemPromptEnabled: extras[systemPromptEnabledKey] == true,
       instructionIds: ids(instructionIdsKey),
       worldBookIds: ids(worldBookIdsKey),
       userSetting: extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
@@ -101,22 +110,24 @@ class ConversationPromptSettings {
     );
   }
 
+  /// 简星：会话级开关。本窗口手动开启「启用本窗口系统提示」且填了指令，
+  /// 才用本窗口的指令；否则回退到助手自带的系统提示。
   String effectiveSystemPrompt(Assistant? assistant) =>
-      assistant?.allowConversationSystemPrompt == true &&
-          systemPrompt.trim().isNotEmpty
+      systemPromptEnabled && systemPrompt.trim().isNotEmpty
       ? systemPrompt
       : assistant?.systemPrompt ?? '';
 
   Map<String, dynamic> applyTo(Map<String, dynamic> extras) {
     final next = Map<String, dynamic>.from(extras);
     for (final key in [
-      systemPromptKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
+      systemPromptKey, systemPromptEnabledKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
       bracketInstructionKey, temperatureKey, topPKey, maxTokensKey,
       streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
     ]) {
       next.remove(key);
     }
     if (systemPrompt.isNotEmpty) next[systemPromptKey] = systemPrompt;
+    if (systemPromptEnabled) next[systemPromptEnabledKey] = true;
     if (instructionIds.isNotEmpty) {
       next[instructionIdsKey] = List<String>.from(instructionIds);
     }
