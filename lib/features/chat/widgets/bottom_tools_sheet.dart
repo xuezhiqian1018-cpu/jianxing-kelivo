@@ -300,7 +300,6 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
     final settings = context.watch<SettingsProvider>();
     final worldBookProvider = context.watch<WorldBookProvider>();
     final injections = context.watch<InstructionInjectionProvider>();
-    final skills = context.watch<SkillsService>();
     final chat = context.watch<ChatService>();
     final assistant = _assistant(listen: true);
     final hasOcrModel =
@@ -323,17 +322,6 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
     final activeInstructionIds = activeIds(PromptSelectionKind.instruction);
     final enabledInstructionCount = injections.items
         .where((item) => activeInstructionIds.contains(item.id))
-        .length;
-    final skillBinding = SkillsBinding.fromExtras(
-      scopeId == null
-          ? const {}
-          : chat.getConversation(scopeId)?.extras ?? const {},
-    );
-    final enabledSkillCount = skills
-        .resolveForAssistant(
-          assistant,
-          conversationOverride: skillBinding.skillIds,
-        )
         .length;
     // 当前窗口应用的预设名称（应用时存进会话 extras），没有就显示箭头。
     final presetConvId = chat.currentConversationId ?? widget.conversationId;
@@ -358,23 +346,6 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ToolsSheetRow(
-          key: sessionSkillsKey,
-          icon: Lucide.WandSparkles,
-          label: l10n.workspaceEntrySessionSkills,
-          onTap: () => unawaited(_openSessionSkills()),
-          onLongPress: () {
-            Haptics.light();
-            final rootNav = Navigator.of(context, rootNavigator: true);
-            Navigator.of(context).maybePop();
-            Future.microtask(() {
-              if (!rootNav.mounted) return;
-              unawaited(openSkillsPage(rootNav.context));
-            });
-          },
-          trailing: selectionTrailing(enabledSkillCount, skills.skills.length),
-        ),
-        const SizedBox(height: 8),
         ToolsSheetRow(
           icon: Lucide.Layers,
           label: l10n.instructionInjectionTitle,
