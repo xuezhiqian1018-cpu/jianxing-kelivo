@@ -2127,6 +2127,62 @@ class MessageBuilderService {
       );
       apiMessages.insert(0, sysMessage);
     }
+
+    // 简星：小手机预设里 user/assistant 角色的板块，按角色插到历史消息之前。
+    // 与 system 分开，避免"示范发言"被当成系统规矩。
+    final preambleRaw = conversation?.extras[ConversationPromptSettings.rolePreambleKey];
+    if (preambleRaw is String && preambleRaw.trim().isNotEmpty) {
+      // 防重复：同一批 preamble 已在 messages 里就不重复插。
+      final marker = 'jianxing_role_preamble';
+      final alreadyThere = apiMessages.any(
+        (m) => m['_rolePreambleMarker'] == marker,
+      );
+      if (!alreadyThere) {
+        List<dynamic>? decoded;
+        try {
+          decoded = jsonDecode(preambleRaw) as List<dynamic>;
+        } catch (_) {
+          decoded = null;
+        }
+        if (decoded != null && decoded.isNotEmpty) {
+          final vars = PromptTransformer.buildPlaceholders(
+            context: contextProvider,
+            assistant: assistant,
+            modelId: modelId,
+            modelName: modelId,
+            userNickname: contextProvider.read<UserProvider>().name,
+            now: promptTime,
+          );
+          final frames = <Map<String, dynamic>>[];
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final role = item['role'] == 'assistant' ? 'assistant' : 'user';
+            final content = (item['content'] ?? '').toString();
+            if (content.trim().isEmpty) continue;
+            frames.add({
+              'role': role,
+              'content': PromptTransformer.replacePlaceholders(content, vars),
+              '_rolePreambleMarker': marker,
+            });
+          }
+          if (frames.isNotEmpty) {
+            // Gemini / 部分接口要求非 system 首条是 user；补一条空 user 帧。
+            if (frames.first['role'] == 'assistant') {
+              frames.insert(0, {
+                'role': 'user',
+                'content': '（请按以下示范与设定继续）',
+                '_rolePreambleMarker': marker,
+              });
+            }
+            var insertAt = 0;
+            if (apiMessages.isNotEmpty && apiMessages.first['role'] == 'system') {
+              insertAt = 1;
+            }
+            apiMessages.insertAll(insertAt, frames);
+          }
+        }
+      }
+    }
   }
 
   /// Inject §11 memory rules into the system message.
