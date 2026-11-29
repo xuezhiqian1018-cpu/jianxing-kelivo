@@ -32,6 +32,8 @@ class PresetManagerPage extends StatefulWidget {
 class _PresetManagerPageState extends State<PresetManagerPage> {
   List<PresetItem> _items = [];
   bool _loaded = false;
+  /// 简星 v9j：诊断用——主份/备份key/文件三处各存了多少条（含无法解析的原始条数）。
+  String _diag = '';
 
   @override
   void initState() {
@@ -93,6 +95,17 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
         await prefs.setStringList(PresetManagerPage.storageKey, raw);
       }
     }
+
+    // 诊断：统计三处存储的原始条数，帮用户判断数据到底在不在、丢在哪一层。
+    int fileCount = 0;
+    try {
+      final f = await _backupFile();
+      if (await f.exists()) {
+        final decoded = jsonDecode(await f.readAsString());
+        if (decoded is List) fileCount = decoded.length;
+      }
+    } catch (_) {}
+    _diag = '主份 ${raw.length} 条 · 备份 ${(prefs.getStringList(PresetManagerPage.backupKey) ?? const []).length} 条 · 文件 $fileCount 条';
 
     _items = items;
     if (mounted) setState(() => _loaded = true);
@@ -213,6 +226,15 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                   const SizedBox(height: 12),
                   Text('暂无预设',
                       style: TextStyle(color: cs.onSurfaceVariant)),
+                  const SizedBox(height: 10),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      '存储诊断：$_diag',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant.withValues(alpha: .7)),
+                    ),
+                  ),
                 ],
               ),
             )
