@@ -38,7 +38,16 @@ class BracketInstructionParser {
       )
       .trim();
 
-  static BracketSegment parse(String raw) {
+  /// enabled=false 时整段原样返回：括号不抽设定、不抽指令、不从正文删除。
+  /// 用于会话第一条消息（开场设定）——那是正文的一部分，不是指令。
+  static BracketSegment parse(String raw, {bool enabled = true}) {
+    if (!enabled) {
+      return BracketSegment(
+        visibleText: raw.trim(),
+        userSetting: '',
+        instruction: '',
+      );
+    }
     final visible = StringBuffer();
     final settings = StringBuffer();
     final instructions = StringBuffer();
