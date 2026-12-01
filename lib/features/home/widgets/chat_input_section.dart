@@ -270,7 +270,8 @@ class ChatInputSection extends StatelessWidget {
       queuedPaused: queuedPaused,
       onCancelQueuedInput: onCancelQueuedInput,
       onExpandedChanged: onExpandedChanged,
-      showToolsButton: supportsModelTools,
+      // 简星：移除工具面板入口（本地工具/MCP服务器/工作区），不显示工具按钮。
+      showToolsButton: false,
       toolsActive: tools.active,
       toolsConnectionIssue: tools.connectionIssue,
       showQuickPhraseButton: _hasQuickPhrases(context, a),
