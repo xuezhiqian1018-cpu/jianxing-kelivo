@@ -52,13 +52,6 @@ Future<void> editConversationSettings(
   final result = await showConversationSettingsEditor(
     context,
     initial: settings.systemPrompt,
-    onClearCommand: () async {
-      await chat.updateConversationExtras(conversationId, (extras) {
-        final next = Map<String, dynamic>.from(extras);
-        next.remove(ConversationPromptSettings.systemPromptKey);
-        return next;
-      });
-    },
     initialSystemPromptEnabled: settings.systemPromptEnabled,
     initialUserSetting: settings.userSetting,
     initialMemory: convo?.summary ?? '',
@@ -124,7 +117,6 @@ Future<void> editConversationSystemPrompt(
 Future<ConversationPromptEditResult?> showConversationSettingsEditor(
   BuildContext context, {
   required String initial,
-  Future<void> Function()? onClearCommand,
   bool initialSystemPromptEnabled = false,
   String initialUserSetting = '',
   String initialMemory = '',
@@ -153,7 +145,6 @@ Future<ConversationPromptEditResult?> showConversationSettingsEditor(
           ),
           child: _ConversationSettingsEditor(
             initial: initial,
-            onClearCommand: onClearCommand,
             initialSystemPromptEnabled: initialSystemPromptEnabled,
             initialUserSetting: initialUserSetting,
             initialMemory: initialMemory,
@@ -174,7 +165,6 @@ Future<ConversationPromptEditResult?> showConversationSettingsEditor(
     context,
     builder: (_) => _ConversationSettingsEditor(
       initial: initial,
-      onClearCommand: onClearCommand,
       initialSystemPromptEnabled: initialSystemPromptEnabled,
       initialUserSetting: initialUserSetting,
       initialMemory: initialMemory,
@@ -192,7 +182,6 @@ Future<ConversationPromptEditResult?> showConversationSettingsEditor(
 class _ConversationSettingsEditor extends StatefulWidget {
   const _ConversationSettingsEditor({
     required this.initial,
-    this.onClearCommand,
     required this.initialSystemPromptEnabled,
     required this.initialUserSetting,
     required this.initialMemory,
@@ -206,7 +195,6 @@ class _ConversationSettingsEditor extends StatefulWidget {
     this.desktop = false,
   });
   final String initial;
-  final Future<void> Function()? onClearCommand;
   final bool initialSystemPromptEnabled;
   final String initialUserSetting;
   final String initialMemory;
@@ -412,19 +400,7 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
       Align(
         alignment: Alignment.centerRight,
         child: TextButton(
-          onPressed: () async {
-            _controller.clear();
-            setState(() {});
-            await widget.onClearCommand?.call();
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('指令已清空'),
-                  duration: Duration(seconds: 2),
-                ),
-              );
-            }
-          },
+          onPressed: () => setState(() => _controller.clear()),
           child: const Text('清空指令', style: TextStyle(fontSize: 12)),
         ),
       ),
