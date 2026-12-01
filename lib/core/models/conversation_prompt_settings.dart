@@ -23,11 +23,19 @@ class ConversationPromptSettings {
   static const rolePreambleKey = 'prompt.rolePreamble';
   /// 简星：当前窗口应用的预设名称，只用于加号菜单「预设」行右侧显示。
   static const presetNameKey = 'prompt.presetName';
+  /// 简星：预设的 system 正文，独立于「指令」框。应用预设不再占用指令框。
+  static const presetSystemKey = 'prompt.presetSystem';
+  /// 简星：当前窗口所用预设的完整快照，供「编辑本窗口预设」时载入副本。
+  static const presetJsonKey = 'prompt.presetJson';
+  /// 简星：本窗口是否应用了预设，驱动预设面板的勾选状态。
+  static const presetAppliedKey = 'prompt.presetApplied';
   /// 简星：本窗口是否启用系统提示（指令/预设）。已改为默认开启、界面不再显示，
   /// 指令与预设恒生效。保留 key 仅为兼容旧数据，不影响行为。
   static const systemPromptEnabledKey = 'prompt.systemPromptEnabled';
 
   final String systemPrompt;
+  /// 预设的 system 正文，独立于用户自己填的「指令」。
+  final String presetSystem;
   /// 本窗口是否启用系统提示（指令/预设），默认开启、恒生效。
   final bool systemPromptEnabled;
   final List<String> instructionIds;
@@ -45,6 +53,7 @@ class ConversationPromptSettings {
 
   const ConversationPromptSettings({
     this.systemPrompt = '',
+    this.presetSystem = '',
     this.systemPromptEnabled = true,
     this.instructionIds = const [],
     this.worldBookIds = const [],
@@ -93,6 +102,9 @@ class ConversationPromptSettings {
       systemPrompt: extras[systemPromptKey] is String
           ? extras[systemPromptKey] as String
           : '',
+      presetSystem: extras[presetSystemKey] is String
+          ? extras[presetSystemKey] as String
+          : '',
       systemPromptEnabled: extras[systemPromptEnabledKey] != false,
       instructionIds: ids(instructionIdsKey),
       worldBookIds: ids(worldBookIdsKey),
@@ -112,10 +124,16 @@ class ConversationPromptSettings {
 
   /// 简星：会话级开关。本窗口手动开启「启用本窗口系统提示」且填了指令，
   /// 才用本窗口的指令；否则回退到助手自带的系统提示。
-  String effectiveSystemPrompt(Assistant? assistant) =>
-      systemPromptEnabled && systemPrompt.trim().isNotEmpty
-      ? systemPrompt
-      : assistant?.systemPrompt ?? '';
+  /// 预设的 system 正文走独立通道，追加在基础 system 之后，不占用指令框。
+  String effectiveSystemPrompt(Assistant? assistant) {
+    final base = systemPromptEnabled && systemPrompt.trim().isNotEmpty
+        ? systemPrompt
+        : assistant?.systemPrompt ?? '';
+    final preset = presetSystem.trim();
+    if (preset.isEmpty) return base;
+    if (base.trim().isEmpty) return preset;
+    return '$base\n\n$preset';
+  }
 
   Map<String, dynamic> applyTo(Map<String, dynamic> extras) {
     final next = Map<String, dynamic>.from(extras);
@@ -123,6 +141,7 @@ class ConversationPromptSettings {
       systemPromptKey, systemPromptEnabledKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
       bracketInstructionKey, temperatureKey, topPKey, maxTokensKey,
       streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
+      presetSystemKey, presetJsonKey, presetAppliedKey, presetNameKey, samplerBodyKey,
     ]) {
       next.remove(key);
     }
