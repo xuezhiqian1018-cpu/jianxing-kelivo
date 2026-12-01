@@ -325,11 +325,15 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
         .where((item) => activeInstructionIds.contains(item.id))
         .length;
     // 当前窗口应用的预设名称（应用时存进会话 extras），没有就显示箭头。
+    // 以 presetApplied 为准，避免取消后旧名称残留。
     final presetConvId = chat.currentConversationId ?? widget.conversationId;
-    final presetNameRaw = presetConvId == null
+    final presetExtras = presetConvId == null
         ? null
-        : chat.getConversation(presetConvId)?.extras[
-            ConversationPromptSettings.presetNameKey];
+        : chat.getConversation(presetConvId)?.extras;
+    final presetNameRaw = presetExtras != null &&
+            presetExtras[ConversationPromptSettings.presetAppliedKey] == true
+        ? presetExtras[ConversationPromptSettings.presetNameKey]
+        : null;
     final presetName = presetNameRaw is String && presetNameRaw.trim().isNotEmpty
         ? presetNameRaw.trim()
         : null;
