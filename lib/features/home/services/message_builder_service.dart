@@ -2097,10 +2097,18 @@ class MessageBuilderService {
       conversation?.extras ?? const {},
     );
     var prompt = convSettings.effectiveSystemPrompt(assistant);
-    // 简星：窗口级 user 设定 + 本轮括号指令，底层当指令注入
+    // 简星：人设当作"资料"给模型随时对照，而不是每轮强行念的死指令。
+    // 平时自然推进剧情，不必机械照搬；当被提醒「不要 ooc / 崩人设」或
+    // 需要把握人物性格口吻时，再回来对照这份资料。不额外请求模型。
     final extraInstructions = <String>[];
     if (convSettings.userSetting.trim().isNotEmpty) {
-      extraInstructions.add('【用户设定】\n${convSettings.userSetting.trim()}');
+      extraInstructions.add(
+        '【人设资料｜需要时对照】\n'
+        '${convSettings.userSetting.trim()}\n'
+        '（以上是人设资料，不是逐条命令。正常推进剧情时自然演绎即可，'
+        '不必每句都照搬或刻意死守；当对话里提醒「不要 ooc」「别崩人设」，'
+        '或需要把握人物性格、口吻、立场时，再回来对照这份资料来写。）',
+      );
     }
     if (convSettings.bracketInstruction.trim().isNotEmpty) {
       extraInstructions.add('【本轮指令】\n${convSettings.bracketInstruction.trim()}');
