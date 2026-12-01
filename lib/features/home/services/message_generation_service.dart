@@ -1002,8 +1002,13 @@ class MessageGenerationService {
     required String modelId,
     required String providerKey,
   }) async {
-    // 简星：把本轮括号内容解析后写入窗口设定（user设定持久 + 本轮指令）
-    final bracketParsed = BracketInstructionParser.parse(input.text.trim());
+    // 简星：第一条消息（开场设定）整段原样发，不抠括号；之后才走括号解析。
+    final isFirstMessage =
+        (await chatService.resolveMessageCount(conversationId)) <= 0;
+    final bracketParsed = BracketInstructionParser.parse(
+      input.text.trim(),
+      enabled: !isFirstMessage,
+    );
     try {
       await chatService.updateConversationExtras(conversationId, (extras) {
         final settings = ConversationPromptSettings.fromExtras(extras);
@@ -1029,6 +1034,7 @@ class MessageGenerationService {
     final userParts = await buildPersistedUserMessageParts(
       input,
       assistant: assistant,
+      bracketEnabled: !isFirstMessage,
     );
     if (chatService.isTemporaryConversation(conversationId)) {
       final userMessage = await chatService.addMessage(
@@ -1132,6 +1138,8 @@ class MessageGenerationService {
   static Future<List<MessagePart>> buildPersistedUserMessageParts(
     ChatInputData input, {
     required Assistant? assistant,
+    // 简星：false=整段原样（会话第一条设定）；true=抠括号。默认 true 保持其它调用不变。
+    bool bracketEnabled = true,
   }) async {
     String transform(String text) => applyAssistantRegexes(
       text,
@@ -1140,7 +1148,10 @@ class MessageGenerationService {
       target: AssistantRegexTransformTarget.persist,
     );
     final rawText = input.text.trim();
-    final bracketParsed = BracketInstructionParser.parse(rawText);
+    final bracketParsed = BracketInstructionParser.parse(
+      rawText,
+      enabled: bracketEnabled,
+    );
     final textToProcess = bracketParsed.visibleText;
     final processedUserText = input.quotes.isEmpty
         ? transform(textToProcess)
