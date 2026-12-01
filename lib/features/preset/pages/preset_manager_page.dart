@@ -9,7 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/preset_item.dart';
-import '../../../core/models/conversation_prompt_settings.dart';
+import '../services/preset_apply.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../icons/lucide_adapter.dart';
 import '../../../shared/widgets/ios_tactile.dart';
@@ -152,7 +152,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
   Future<void> _openDetail(int index) async {
     final updated = await Navigator.of(context).push<PresetItem>(
       MaterialPageRoute<PresetItem>(
-        builder: (_) => _PresetDetailPage(preset: _items[index]),
+        builder: (_) => PresetDetailPage(preset: _items[index]),
       ),
     );
     if (updated != null) {
@@ -178,7 +178,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     );
     final created = await Navigator.of(context).push<PresetItem>(
       MaterialPageRoute<PresetItem>(
-        builder: (_) => _PresetDetailPage(preset: preset, isNew: true),
+        builder: (_) => PresetDetailPage(preset: preset, isNew: true),
       ),
     );
     if (created != null) {
@@ -293,16 +293,22 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
 }
 
 /// 预设详情：采样参数 + 提示词条目；可改、可开关、可应用到本窗口。
-class _PresetDetailPage extends StatefulWidget {
-  const _PresetDetailPage({required this.preset, this.isNew = false});
+/// conversationId 非空 = 编辑「本窗口副本」：保存只写当前窗口，不动预设库。
+class PresetDetailPage extends StatefulWidget {
+  const PresetDetailPage({
+    required this.preset,
+    this.isNew = false,
+    this.conversationId,
+  });
   final PresetItem preset;
   final bool isNew;
+  final String? conversationId;
 
   @override
-  State<_PresetDetailPage> createState() => _PresetDetailPageState();
+  State<PresetDetailPage> createState() => _PresetDetailPageState();
 }
 
-class _PresetDetailPageState extends State<_PresetDetailPage> {
+class _PresetDetailPageState extends State<PresetDetailPage> {
   late String _name = widget.preset.name;
   late List<PresetPrompt> _prompts = List<PresetPrompt>.from(widget.preset.prompts);
   late final _tempCtrl = TextEditingController(text: _s(widget.preset.temperature));
@@ -344,7 +350,18 @@ class _PresetDetailPageState extends State<_PresetDetailPage> {
     rawJson: widget.preset.rawJson,
   );
 
-  void _saveBack() => Navigator.of(context).pop(_buildPreset());
+  /// 详情页右上角「保存」。
+  /// 本窗口副本模式：只写回当前会话，不改预设库；普通模式：返回给库页落盘。
+  Future<void> _saveBack() async {
+    final built = _buildPreset();
+    final convId = widget.conversationId;
+    if (convId != null && convId.isNotEmpty) {
+      await applyPreset(context, conversationId: convId, preset: built);
+      if (mounted) Navigator.of(context).pop(built);
+      return;
+    }
+    if (mounted) Navigator.of(context).pop(built);
+  }
 
   Future<void> _rename() async {
     final ctrl = TextEditingController(text: _name);
@@ -414,49 +431,9 @@ class _PresetDetailPageState extends State<_PresetDetailPage> {
       return;
     }
     final preset = _buildPreset();
-    await chat.updateConversationExtras(convId, (extras) {
-      final next = Map<String, dynamic>.from(extras);
-      void put(String key, Object? value) {
-        if (value == null) {
-          next.remove(key);
-        } else {
-          next[key] = value;
-        }
-      }
-
-      if (preset.systemCombinedPrompt.trim().isEmpty) {
-        next.remove(ConversationPromptSettings.systemPromptKey);
-      } else {
-        next[ConversationPromptSettings.systemPromptKey] = preset.systemCombinedPrompt;
-      }
-      // 非 system 板块按角色单独存，注入时插到历史消息之前。
-      final preamble = preset.rolePreambleJson;
-      if (preamble == '[]') {
-        next.remove(ConversationPromptSettings.rolePreambleKey);
-      } else {
-        next[ConversationPromptSettings.rolePreambleKey] = preamble;
-      }
-      // 记下当前窗口用的预设名称，供加号菜单「预设」行右侧显示。
-      next[ConversationPromptSettings.presetNameKey] = preset.name;
-      put(ConversationPromptSettings.temperatureKey, preset.temperature);
-      put(ConversationPromptSettings.topPKey, preset.topP);
-      put(ConversationPromptSettings.maxTokensKey, preset.maxTokens);
-      put(ConversationPromptSettings.contextMessageSizeKey, preset.maxContext);
-      // Top K 与三种惩罚走额外请求体，按会话透传给模型接口。
-      final sampler = <String, dynamic>{
-        if (preset.topK != null) 'top_k': preset.topK!.round(),
-        if (preset.repetitionPenalty != null) 'repetition_penalty': preset.repetitionPenalty,
-        if (preset.frequencyPenalty != null) 'frequency_penalty': preset.frequencyPenalty,
-        if (preset.presencePenalty != null) 'presence_penalty': preset.presencePenalty,
-      };
-      if (sampler.isEmpty) {
-        next.remove(ConversationPromptSettings.samplerBodyKey);
-      } else {
-        next[ConversationPromptSettings.samplerBodyKey] = jsonEncode(sampler);
-      }
-      return next;
-    });
-    _saveBack();
+    // 统一走 preset_apply：预设正文进独立通道，不再占用「指令」框。
+    await applyPreset(context, conversationId: convId, preset: preset);
+    if (mounted) Navigator.of(context).pop(preset);
     if (mounted) _toast('已应用到本窗口');
   }
 
@@ -585,8 +562,14 @@ class _PresetDetailPageState extends State<_PresetDetailPage> {
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: _applyToConversation,
-              child: const Text('应用到本窗口'),
+              onPressed: widget.conversationId != null && widget.conversationId!.isNotEmpty
+                  ? _saveBack
+                  : _applyToConversation,
+              child: Text(
+                widget.conversationId != null && widget.conversationId!.isNotEmpty
+                    ? '保存到本窗口'
+                    : '应用到本窗口',
+              ),
             ),
           ),
         ],
