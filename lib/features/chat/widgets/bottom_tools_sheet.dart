@@ -31,6 +31,7 @@ import '../../../theme/app_font_weights.dart';
 import 'tools_sheet_row.dart';
 import '../../browser/browser_navigation.dart';
 import '../../preset/pages/preset_manager_page.dart';
+import '../../preset/pages/preset_sheet.dart';
 
 /// Row that opens the session skills picker, and pushes the skills library on
 /// a long press.
@@ -418,6 +419,14 @@ class _LearningAndClearSectionState extends State<_LearningAndClearSection> {
           icon: Lucide.Layers,
           label: '预设',
           onTap: () async {
+            Haptics.light();
+            final chat = context.read<ChatService>();
+            final convId = chat.currentConversationId ?? widget.conversationId;
+            if (convId == null || convId.isEmpty) return;
+            await showPresetSheet(context, conversationId: convId);
+          },
+          onLongPress: () {
+            // 长按仍可进入预设库做导入/新建/删除。
             Haptics.light();
             final rootNav = Navigator.of(context, rootNavigator: true);
             Navigator.of(context).maybePop();
