@@ -397,6 +397,13 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
         ),
         style: TextStyle(fontSize: 13, color: cs.onSurface, height: 1.4),
       ),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton(
+          onPressed: () => setState(() => _controller.clear()),
+          child: const Text('清空指令', style: TextStyle(fontSize: 12)),
+        ),
+      ),
       _sectionTitle(context, '模型参数'),
       _numberRow(context, label: '温度', ctrl: _tempCtrl, hint: '跟随助手'),
       _numberRow(context, label: 'Top P', ctrl: _topPCtrl, hint: '跟随助手'),
