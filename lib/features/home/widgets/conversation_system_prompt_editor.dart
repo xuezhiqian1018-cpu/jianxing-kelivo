@@ -1,10 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/services/chat/chat_service.dart';
@@ -13,8 +10,6 @@ import '../../../shared/responsive/screen_type_helper.dart';
 import '../../../shared/widgets/form_sheet.dart';
 import '../../../shared/widgets/ios_tactile.dart';
 import '../../../theme/app_font_weights.dart';
-import '../../preset/models/preset_item.dart';
-import '../../preset/pages/preset_manager_page.dart';
 import '../../../theme/app_semantic_colors.dart';
 
 /// 简星 v9：对话设置结果。所有字段 null = 跟随助手/全局，非 null = 本窗口覆盖。
@@ -253,70 +248,6 @@ class _ConversationSettingsEditorState extends State<_ConversationSettingsEditor
     _maxTokensCtrl.dispose();
     _contextCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _pickPreset(BuildContext context) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getStringList(PresetManagerPage.storageKey) ?? const [];
-    final presets = raw
-        .map((s) {
-          try {
-            return PresetItem.fromJson(
-              Map<String, dynamic>.from(jsonDecode(s) as Map),
-            );
-          } catch (_) {
-            return null;
-          }
-        })
-        .whereType<PresetItem>()
-        .toList();
-    if (!context.mounted) return;
-    if (presets.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('还没有预设，请先在设置的「预设」里新建或导入'),
-          duration: Duration(seconds: 2),
-        ),
-      );
-      return;
-    }
-    final chosen = await showModalBottomSheet<PresetItem>(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('选择预设', style: TextStyle(fontSize: 16)),
-            ),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: presets.length,
-                itemBuilder: (_, i) => ListTile(
-                  title: Text(presets[i].name),
-                  subtitle: Text(
-                    presets[i].combinedPrompt,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => Navigator.pop(ctx, presets[i]),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (chosen != null && context.mounted) {
-      setState(() {
-        _controller.text = chosen.combinedPrompt;
-        if (chosen.temperature != null) _tempCtrl.text = chosen.temperature.toString();
-        if (chosen.topP != null) _topPCtrl.text = chosen.topP.toString();
-        if (chosen.maxTokens != null) _maxTokensCtrl.text = chosen.maxTokens.toString();
-      });
-    }
   }
 
   Future<void> _pickBackground(BuildContext context) async {
