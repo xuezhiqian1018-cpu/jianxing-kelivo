@@ -546,6 +546,7 @@ final class MarkstreamTheme extends _ThemeTokens {
     required this.body,
     required this.monospace,
     required this.strongWeight,
+    this.quotedBoldFontSize,
     this.fontWeightResolver = _identityFontWeight,
     required List<TextStyle> headings,
     required this.headingPadding,
@@ -579,6 +580,11 @@ final class MarkstreamTheme extends _ThemeTokens {
   /// Baseline monospace text, independent of fenced code block styling.
   final TextStyle monospace;
   final FontWeight strongWeight;
+
+  /// Optional font size for bold text whose plain content is wrapped in
+  /// quotation marks (character dialogue). When null, bold text keeps the
+  /// inherited size. Used by Jianxing to render quoted dialogue larger.
+  final double? quotedBoldFontSize;
 
   /// Resolves raw font weights from theme defaults and inline HTML.
   /// Already-resolved styles must not pass through this a second time.
@@ -667,6 +673,7 @@ final class MarkstreamTheme extends _ThemeTokens {
     body: body ?? this.body,
     monospace: monospace ?? this.monospace,
     strongWeight: strongWeight ?? this.strongWeight,
+    quotedBoldFontSize: quotedBoldFontSize,
     fontWeightResolver: fontWeightResolver ?? this.fontWeightResolver,
     headings: headings ?? this.headings,
     headingPadding: headingPadding ?? this.headingPadding,
@@ -697,6 +704,7 @@ final class MarkstreamTheme extends _ThemeTokens {
     body,
     monospace,
     strongWeight,
+    quotedBoldFontSize,
     fontWeightResolver,
     ...headings,
     headingPadding,
@@ -731,6 +739,7 @@ final class MarkstreamTheme extends _ThemeTokens {
     String codeFontFamily = 'monospace',
     bool desktop = false,
     FontWeight Function(FontWeight) fontWeightResolver = _identityFontWeight,
+    double? quotedBoldFontSize,
     bool cjk = false,
     MarkstreamFillAlphas fillAlphas = const MarkstreamFillAlphas(),
   }) {
@@ -877,6 +886,7 @@ final class MarkstreamTheme extends _ThemeTokens {
       body: body,
       monospace: mono,
       strongWeight: strong,
+      quotedBoldFontSize: quotedBoldFontSize,
       fontWeightResolver: fontWeightResolver,
       headings: [
         body.copyWith(fontSize: b * 1.45, fontWeight: strong, height: 1.3),
