@@ -2884,7 +2884,7 @@ class HomePageController extends ChangeNotifier {
 
     // 简星：编辑重发时把编辑框里的文字重新走括号解析，
     // 新指令进历史累积（让模型看得到），同时作为本轮生效指令；
-    // 编辑后没写指令则沿用最近一条，不清空。
+    // 编辑后没写指令就清空，不沿用上一轮。
     final bracketParsed = BracketInstructionParser.parse(input.text.trim());
     try {
       await _chatService.updateConversationExtras(conversation.id, (extras) {
@@ -2897,9 +2897,7 @@ class HomePageController extends ChangeNotifier {
         if (mergedHistory.isNotEmpty) {
           next[ConversationPromptSettings.bracketInstructionKey] = mergedHistory;
         }
-        final effective = bracketParsed.instruction.isNotEmpty
-            ? bracketParsed.instruction
-            : settings.activeInstruction;
+        final effective = bracketParsed.instruction;
         if (effective.isNotEmpty) {
           next[ConversationPromptSettings.activeInstructionKey] = effective;
         } else {
