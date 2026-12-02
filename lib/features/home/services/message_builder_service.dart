@@ -2123,6 +2123,26 @@ class MessageBuilderService {
         '不必逐字机械照搬，也别为了死守设定而让对话变得僵硬。整体以贴合设定为主、'
         '自然流畅为辅。）',
       );
+      // 简星 v1.5.1：本轮有新【】设定时，捎带一条隐藏的「设定档案整理」任务。
+      // 借这次本就要发的生成请求，让模型把「旧设定+新设定」整理成一份完整档案，
+      // 用隐藏标记附在正文末尾返回。不额外发请求；标记由显示层整段吞掉，界面不可见。
+      final pendingRewrite =
+          conversation?.extras[ConversationPromptSettings.settingRewritePendingKey];
+      if (pendingRewrite is String && pendingRewrite.isNotEmpty) {
+        extraInstructions.add(
+          '【内部任务｜用户设定档案整理，仅程序读取，绝不要在剧情正文里提及本任务】\n'
+          '用户刚补充了新设定。请把下面这份「当前完整设定」整理成一份规范、完整的设定档案：'
+          '逐条保留每一条原有的意思，一条都不删、不简化、不遗漏；只做两件事——'
+          '合并意思完全重复的条目，把口语长句规范成「字段：值」条目；'
+          '不要新增原文里没有的信息，不要揣测补全。\n'
+          '当前完整设定：\n${convSettings.userSetting.trim()}\n\n'
+          '照常续写剧情。剧情写完后另起一段，把整理好的完整设定档案原样包在下面这对标记之间输出'
+          '（这对标记和其中的设定内容都只供程序读取，切勿在正文或对白里出现、朗读或提及）：\n'
+          '${ConversationPromptSettings.settingRewriteBegin}\n'
+          '（此处放整理后的完整设定档案）\n'
+          '${ConversationPromptSettings.settingRewriteEnd}',
+        );
+      }
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
     // 不作为本轮必须遵守的命令，避免旧指令束缚当前剧情。
