@@ -21,6 +21,26 @@ import '../../core/serialize/to_html.dart' show isSafeHtmlUrl;
 typedef LinkRecognizerBuilder =
     TapGestureRecognizer Function(LinkNode, VoidCallback);
 
+/// Jianxing: true when an emphasis node's plain text starts and ends with a
+/// matching quote pair. Recognized pairs cover Chinese/ASCII double and single
+/// quotes plus CJK corner brackets.
+bool _isQuotedPlainText(EmphasisNode node) {
+  final text = toPlainText(node).trim();
+  if (text.length < 2) return false;
+  const pairs = [
+    ('“', '”'),
+    ('"', '"'),
+    ('‘', '’'),
+    ("'", "'"),
+    ('「', '」'),
+    ('『', '』'),
+  ];
+  for (final (open, close) in pairs) {
+    if (text.startsWith(open) && text.endsWith(close)) return true;
+  }
+  return false;
+}
+
 class InlineSpanBuilder {
   const InlineSpanBuilder({
     required this.theme,
@@ -195,13 +215,23 @@ class InlineSpanBuilder {
         recognizer: recognizer(),
       );
     }
-    if (node is EmphasisNode)
+    if (node is EmphasisNode) {
+      if (!node.strong) {
+        return children(node.children, style.copyWith(fontStyle: FontStyle.italic));
+      }
+      // Jianxing: quoted bold (character dialogue) can render larger.
+      final quotedSize = theme.quotedBoldFontSize;
+      final quoted = quotedSize != null && _isQuotedPlainText(node);
       return children(
         node.children,
-        node.strong
-            ? style.copyWith(fontWeight: theme.strongWeight)
-            : style.copyWith(fontStyle: FontStyle.italic),
+        quoted
+            ? style.copyWith(
+                fontWeight: theme.strongWeight,
+                fontSize: quotedSize,
+              )
+            : style.copyWith(fontWeight: theme.strongWeight),
       );
+    }
     if (node is StrikethroughNode)
       return children(
         node.children,
