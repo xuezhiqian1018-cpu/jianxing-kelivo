@@ -7,7 +7,10 @@ class ConversationPromptSettings {
   static const instructionIdsKey = 'prompt.instructionIds';
   static const worldBookIdsKey = 'prompt.worldBookIds';
   static const userSettingKey = 'prompt.userSetting';
+  /// 简星：历次括号指令的累积（只为让模型看到提过什么），仅供参考。
   static const bracketInstructionKey = 'prompt.bracketInstruction';
+  /// 简星：本轮实际生效的括号指令。本轮写了就用本轮的，没写则沿用最近一条。
+  static const activeInstructionKey = 'prompt.activeInstruction';
   // 简星 v8：对话设置里的模型参数与背景，null = 跟随助手/全局，非 null = 本窗口覆盖
   static const temperatureKey = 'prompt.temperature';
   static const topPKey = 'prompt.topP';
@@ -42,6 +45,8 @@ class ConversationPromptSettings {
   final List<String> worldBookIds;
   final String userSetting;
   final String bracketInstruction;
+  /// 本轮实际生效的括号指令（没写则沿用最近一条）。
+  final String activeInstruction;
   // null 表示不覆盖，使用助手/全局值
   final double? temperature;
   final double? topP;
@@ -59,6 +64,7 @@ class ConversationPromptSettings {
     this.worldBookIds = const [],
     this.userSetting = '',
     this.bracketInstruction = '',
+    this.activeInstruction = '',
     this.temperature,
     this.topP,
     this.maxTokens,
@@ -110,6 +116,7 @@ class ConversationPromptSettings {
       worldBookIds: ids(worldBookIdsKey),
       userSetting: extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
       bracketInstruction: extras[bracketInstructionKey] is String ? extras[bracketInstructionKey] as String : '',
+      activeInstruction: extras[activeInstructionKey] is String ? extras[activeInstructionKey] as String : '',
       temperature: dbl(temperatureKey),
       topP: dbl(topPKey),
       maxTokens: integer(maxTokensKey),
@@ -139,7 +146,7 @@ class ConversationPromptSettings {
     final next = Map<String, dynamic>.from(extras);
     for (final key in [
       systemPromptKey, systemPromptEnabledKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
-      bracketInstructionKey, temperatureKey, topPKey, maxTokensKey,
+      bracketInstructionKey, activeInstructionKey, temperatureKey, topPKey, maxTokensKey,
       streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
       presetSystemKey, presetJsonKey, presetAppliedKey, presetNameKey, samplerBodyKey,
     ]) {
@@ -155,6 +162,7 @@ class ConversationPromptSettings {
     }
     if (userSetting.isNotEmpty) next[userSettingKey] = userSetting;
     if (bracketInstruction.isNotEmpty) next[bracketInstructionKey] = bracketInstruction;
+    if (activeInstruction.isNotEmpty) next[activeInstructionKey] = activeInstruction;
     if (temperature != null) next[temperatureKey] = temperature;
     if (topP != null) next[topPKey] = topP;
     if (maxTokens != null) next[maxTokensKey] = maxTokens;
