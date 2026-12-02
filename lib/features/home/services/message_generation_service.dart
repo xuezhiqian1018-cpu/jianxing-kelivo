@@ -1013,24 +1013,31 @@ class MessageGenerationService {
     try {
       await chatService.updateConversationExtras(conversationId, (extras) {
         final settings = ConversationPromptSettings.fromExtras(extras);
-        final mergedSetting = BracketInstructionParser.mergeUserSetting(
+        // 简星 v1.6.0：本地设定整理，100% 当场生效、零花费。
+        // mergeUserSetting 先累加新【】设定，normalizeUserSettingLocal 再逐行字段化+去重，
+        // 保留全部原意，不新增不删减。彻底移除靠模型吐标记重吐整份档案的机制。
+        final mergedRaw = BracketInstructionParser.mergeUserSetting(
           settings.userSetting,
           bracketParsed.userSetting,
         );
+        final mergedSetting =
+            ConversationPromptSettings.normalizeUserSettingLocal(mergedRaw);
         final next = Map<String, dynamic>.from(extras);
         if (mergedSetting.isNotEmpty) {
           next[ConversationPromptSettings.userSettingKey] = mergedSetting;
         }
-        // 简星 v1.5.2：每轮先重置一次性标志。触发条件有二：
-        // ① 本轮有新【】设定 → 立刻整理设定档案；
-        // ② 距上次窗口记忆刷新已满6轮 → 捎带刷新窗口记忆（不额外发请求）。
-        // 这样即使上一轮生成失败残留标志，也不会误触发。
+        // 每轮先重置一次性标志，避免上一轮失败残留误触发。
         next.remove(ConversationPromptSettings.settingRewritePendingKey);
         next.remove(ConversationPromptSettings.windowMemoryPendingKey);
-        if (bracketParsed.userSetting.isNotEmpty) {
-          next[ConversationPromptSettings.settingRewritePendingKey] =
-              bracketParsed.userSetting;
+        next.remove(ConversationPromptSettings.activeSettingKey);
+        // 本轮新写的【】设定：剥掉情绪外壳后，额外作为"本轮必须遵守指令"注入，用完即清。
+        final cleanActive = ConversationPromptSettings.cleanEmotionalSetting(
+          bracketParsed.userSetting,
+        );
+        if (cleanActive.isNotEmpty) {
+          next[ConversationPromptSettings.activeSettingKey] = cleanActive;
         }
+        // 距上次窗口记忆刷新已满6轮 → 捎带刷新（独立，不依赖是否写设定）。
         final lastMemRaw =
             extras[ConversationPromptSettings.windowMemoryLastCountKey];
         final lastMemCount = lastMemRaw is int
