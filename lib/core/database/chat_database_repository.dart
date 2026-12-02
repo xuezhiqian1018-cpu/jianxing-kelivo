@@ -2915,10 +2915,17 @@ class ChatDatabaseRepository {
       final lastOrder = await orderAt(afterLast - 1);
       final content = StringBuffer();
       while (cursor < lastOrder) {
+        // Jianxing: only the currently selected revision of each message group
+        // enters the summary. Re-rolled / edited-away old versions are excluded
+        // so they never get written into window memory.
         final page = await _db
             .customSelect(
-              "SELECT id, message_order FROM message_rows WHERE conversation_id = ? AND role = 'user' "
-              "AND message_order > ? AND message_order <= ? ORDER BY message_order LIMIT 20",
+              'SELECT m.id, m.message_order FROM timeline_group_rows g '
+              'LEFT JOIN timeline_selection_rows s ON s.conversation_id=g.conversation_id AND s.group_id=g.group_id '
+              'JOIN message_rows m ON m.id=${MessageTimelineIndex.selectedRevision('g')} '
+              "WHERE g.conversation_id = ? AND m.role = 'user' "
+              'AND m.message_order > ? AND m.message_order <= ? '
+              'ORDER BY m.message_order LIMIT 20',
               variables: [
                 Variable<String>(conversationId),
                 Variable<int>(cursor),
