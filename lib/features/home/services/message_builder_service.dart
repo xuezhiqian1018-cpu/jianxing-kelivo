@@ -2098,17 +2098,17 @@ class MessageBuilderService {
       conversation?.extras ?? const {},
     );
     var prompt = convSettings.effectiveSystemPrompt(assistant);
-    // 简星：人设当作"资料"给模型随时对照，而不是每轮强行念的死指令。
-    // 平时自然推进剧情，不必机械照搬；当被提醒「不要 ooc / 崩人设」或
-    // 需要把握人物性格口吻时，再回来对照这份资料。不额外请求模型。
+    // 简星：用户设定作为硬约束注入，必须严格遵守，不得 ooc。
     final extraInstructions = <String>[];
     if (convSettings.userSetting.trim().isNotEmpty) {
       extraInstructions.add(
-        '【人设资料｜需要时对照】\n'
+        '【用户设定｜必须严格遵守，不得违背】\n'
         '${convSettings.userSetting.trim()}\n'
-        '（以上是人设资料，不是逐条命令。正常推进剧情时自然演绎即可，'
-        '不必每句都照搬或刻意死守；当对话里提醒「不要 ooc」「别崩人设」，'
-        '或需要把握人物性格、口吻、立场时，再回来对照这份资料来写。）',
+        '（以上是 {nickname} 的设定，是硬性要求，不是可参考可不参考的资料。'
+        '每一轮都必须严格遵守：写 {nickname} 的性格、说话方式、行为习惯、情绪反应时'
+        '一律以此为准，绝不做出与设定相反或有冲突的举动。'
+        '哪怕剧情发展好像需要，也不能违反这份设定；如设定说 {nickname} 不爱讲话，'
+        '就不能让 {nickname} 主动怼人、长篇大论或做出与性格相悖的行为。）',
       );
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
