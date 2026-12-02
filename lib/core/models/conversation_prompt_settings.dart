@@ -9,7 +9,7 @@ class ConversationPromptSettings {
   static const userSettingKey = 'prompt.userSetting';
   /// 简星：历次括号指令的累积（只为让模型看到提过什么），仅供参考。
   static const bracketInstructionKey = 'prompt.bracketInstruction';
-  /// 简星：本轮实际生效的括号指令。本轮写了就用本轮的，没写则沿用最近一条。
+  /// 简星：本轮实际生效的括号指令。只认本轮写的，本轮没写就清空、不沿用。
   static const activeInstructionKey = 'prompt.activeInstruction';
   // 简星 v8：对话设置里的模型参数与背景，null = 跟随助手/全局，非 null = 本窗口覆盖
   static const temperatureKey = 'prompt.temperature';
@@ -45,7 +45,7 @@ class ConversationPromptSettings {
   final List<String> worldBookIds;
   final String userSetting;
   final String bracketInstruction;
-  /// 本轮实际生效的括号指令（没写则沿用最近一条）。
+  /// 本轮实际生效的括号指令（本轮没写则为空，不沿用上一轮）。
   final String activeInstruction;
   // null 表示不覆盖，使用助手/全局值
   final double? temperature;
