@@ -1080,9 +1080,9 @@ class ChatActions {
     stream_ctrl.StreamingState state, [
     String? raw,
   ]) {
-    // 简星 v1.5.1：先把「设定整理」的隐藏标记整段剥掉，再走常规正则。
-    // 显示与落库都经过这里，整理档案绝不会出现在用户看到的正文里。
-    final source = ConversationPromptSettings.stripSettingRewrite(
+    // 简星 v1.5.2：先把「设定整理」+「窗口记忆」两种隐藏标记整段剥掉，再走常规正则。
+    // 显示与落库都经过这里，隐藏内容绝不会出现在用户看到的正文里。
+    final source = ConversationPromptSettings.stripHiddenBlocks(
       raw ?? state.fullContentRaw,
     );
     return applyAssistantRegexes(
@@ -3327,6 +3327,31 @@ class ChatActions {
           next.remove(ConversationPromptSettings.settingRewritePendingKey);
           return next;
         });
+      }
+
+      // 简星 v1.5.2：本轮若捎带了「窗口记忆概要」任务，从原始正文提取并覆盖
+      // 写进 conversation.summary（设置页可见，且下轮会注入给模型），推进水位。
+      final hasWindowMemPending = currentConv?.extras[
+              ConversationPromptSettings.windowMemoryPendingKey] !=
+          null;
+      if (hasWindowMemPending) {
+        final windowMem = ConversationPromptSettings.extractWindowMemory(
+          state.fullContentRaw,
+        );
+        final msgCount = chatService.getMessageCount(conversationId);
+        final count = msgCount >= 0 ? msgCount : 0;
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          if (windowMem != null && windowMem.isNotEmpty) {
+            next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+          }
+          next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+          return next;
+        });
+        if (windowMem != null && windowMem.isNotEmpty) {
+          await chatService.updateConversationSummary(
+            conversationId, windowMem, count);
+        }
       }
     } catch (_) {}
 
