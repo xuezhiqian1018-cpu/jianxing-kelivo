@@ -2123,7 +2123,7 @@ class MessageBuilderService {
         '若两者冲突，一律以本轮生效指令为准。）',
       );
     }
-    // 简星：本轮生效指令——当前消息写了就用它，没写则沿用最近一条，必须遵守。
+    // 简星：本轮生效指令——只认当前消息写的，没写就为空、不沿用上一轮，必须遵守。
     final activeInstruction = convSettings.activeInstruction.trim();
     if (activeInstruction.isNotEmpty) {
       extraInstructions.add(
