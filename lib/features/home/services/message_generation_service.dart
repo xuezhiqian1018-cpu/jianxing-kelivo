@@ -293,6 +293,7 @@ class MessageGenerationService {
       modelId,
       conversation: promptConversation,
       promptTime: promptTime,
+      formattingGuide: settings.formattingGuide,
     );
     await messageBuilderService.injectMemoryAndRecentChats(
       apiMessages,
@@ -1184,7 +1185,30 @@ class MessageGenerationService {
         ),
       );
     }
+    // 简星：把用户原始输入（含括号指令）另存一份隐藏 part，编辑时可还原完整原文。
+    // UnknownPart 不进正文、不显示、不发给模型，仅用于「编辑用户发言」时回填。
+    if (bracketEnabled && rawText != textToProcess) {
+      parts.add(
+        UnknownPart(
+          rawKind: originalInputPartKind,
+          payload: rawText,
+        ),
+      );
+    }
     return parts;
+  }
+
+  /// 隐藏 part 的 kind：存用户原始输入，供编辑时还原。
+  static const String originalInputPartKind = 'jianxing_original_input';
+
+  /// 从消息里读取用户原始输入（含括号指令）。没有则返回 null。
+  static String? readOriginalInput(List<MessagePart> parts) {
+    for (final part in parts) {
+      if (part is UnknownPart && part.rawKind == originalInputPartKind) {
+        return part.payload;
+      }
+    }
+    return null;
   }
 
   /// Derived text body for callers that still need a plain string.
