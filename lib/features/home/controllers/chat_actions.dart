@@ -3337,7 +3337,10 @@ class ChatActions {
             buf.writeln(visible);
             added++;
           }
+          // v1.7.0：把上一版档案一起传进去，本地兜底也走"旧档案+新素材"累积，
+          // 绝不把之前攒下的人物关系清空。
           windowMem = ConversationPromptSettings.localWindowSummary(
+            currentConv?.summary ?? '',
             buf.toString(),
           );
           if (windowMem.isEmpty) windowMem = null;
