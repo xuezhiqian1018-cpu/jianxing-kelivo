@@ -333,6 +333,11 @@ class SettingsProvider extends ChangeNotifier {
       'display_use_legacy_inline_code_style_v1';
   static const String _displayUseLegacyCodeBlockStyleKey =
       'display_use_legacy_code_block_style_v1';
+  static const String _displayQuotedBoldFontSizeEnabledKey =
+      'display_quoted_bold_font_size_enabled_v1';
+  static const String _displayQuotedBoldFontSizeKey =
+      'display_quoted_bold_font_size_v1';
+  static const String _formattingGuideKey = 'formatting_guide_v1';
   static const String _displayEnableUserMarkdownKey =
       'display_enable_user_markdown_v1';
   static const String _displayEnableReasoningMarkdownKey =
@@ -1315,6 +1320,14 @@ class SettingsProvider extends ChangeNotifier {
         prefs.getBool(_displayUseLegacyInlineCodeStyleKey) ?? false;
     _useLegacyCodeBlockStyle =
         prefs.getBool(_displayUseLegacyCodeBlockStyleKey) ?? true;
+    _quotedBoldFontSizeEnabled =
+        prefs.getBool(_displayQuotedBoldFontSizeEnabledKey) ?? true;
+    _quotedBoldFontSize =
+        (prefs.getDouble(_displayQuotedBoldFontSizeKey) ??
+                defaultQuotedBoldFontSize)
+            .clamp(16.0, 30.0);
+    _formattingGuide =
+        prefs.getString(_formattingGuideKey) ?? defaultFormattingGuide;
     _enableUserMarkdown = prefs.getBool(_displayEnableUserMarkdownKey) ?? true;
     _enableReasoningMarkdown =
         prefs.getBool(_displayEnableReasoningMarkdownKey) ?? true;
@@ -5944,6 +5957,46 @@ Requirements:
     await _preferences.setBool(_displayUseLegacyCodeBlockStyleKey, value);
   }
 
+  // Jianxing: quoted bold (character dialogue) rendered with a larger font.
+  static const double defaultQuotedBoldFontSize = 20;
+  bool _quotedBoldFontSizeEnabled = true;
+  bool get quotedBoldFontSizeEnabled => _quotedBoldFontSizeEnabled;
+  double _quotedBoldFontSize = defaultQuotedBoldFontSize;
+  double get quotedBoldFontSize => _quotedBoldFontSize;
+
+  Future<void> setQuotedBoldFontSizeEnabled(bool value) async {
+    if (_quotedBoldFontSizeEnabled == value) return;
+    _quotedBoldFontSizeEnabled = value;
+    notifyListeners();
+    await _preferences.setBool(_displayQuotedBoldFontSizeEnabledKey, value);
+  }
+
+  Future<void> setQuotedBoldFontSize(double value) async {
+    final v = value.clamp(16.0, 30.0);
+    if (_quotedBoldFontSize == v) return;
+    _quotedBoldFontSize = v;
+    notifyListeners();
+    await _preferences.setDouble(_displayQuotedBoldFontSizeKey, v);
+  }
+
+  // Jianxing: editable formatting guidance injected into the system prompt.
+  static const String defaultFormattingGuide =
+      '【排版规则｜严格照做，不要掉格式】\n'
+      '1. 人物说出口的话，用引号加粗：**"你来了"**、**"别走"**、**"我说你们这些人呐"**。引号用 " " 或 " " 或 \' \' 或 「」都行。\n'
+      '2. 拟声词、音效、环境声，用单星号斜体：*呜——*、*砰！*、*咔哒*、*哗啦啦*、*咚咚咚*。\n'
+      '3. 要强调的词句，用双星号加粗但不加引号：**重要**、**绝对不行**。\n'
+      '4. 旁白、动作、神态、心理描写，直接写普通文字，不加任何符号。\n'
+      '5. 每句话都严格按上面的格式写，不要漏掉符号，不要解释这些规则。';
+  String _formattingGuide = defaultFormattingGuide;
+  String get formattingGuide => _formattingGuide;
+  Future<void> setFormattingGuide(String value) async {
+    if (_formattingGuide == value) return;
+    _formattingGuide = value;
+    notifyListeners();
+    await _preferences.setString(_formattingGuideKey, value);
+  }
+  Future<void> resetFormattingGuide() => setFormattingGuide(defaultFormattingGuide);
+
   // Display: render user messages with Markdown
   bool _enableUserMarkdown = true;
   bool get enableUserMarkdown => _enableUserMarkdown;
@@ -6878,6 +6931,9 @@ Requirements:
     copy._chatMathFont = _chatMathFont;
     copy._useLegacyInlineCodeStyle = _useLegacyInlineCodeStyle;
     copy._useLegacyCodeBlockStyle = _useLegacyCodeBlockStyle;
+    copy._quotedBoldFontSizeEnabled = _quotedBoldFontSizeEnabled;
+    copy._quotedBoldFontSize = _quotedBoldFontSize;
+    copy._formattingGuide = _formattingGuide;
     copy._enableUserMarkdown = _enableUserMarkdown;
     copy._enableReasoningMarkdown = _enableReasoningMarkdown;
     copy._enableAssistantMarkdown = _enableAssistantMarkdown;
