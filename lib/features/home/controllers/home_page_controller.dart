@@ -29,6 +29,8 @@ import '../../../core/models/chat_input_data.dart';
 import '../../../core/models/chat_message.dart';
 import '../../../core/models/message_part.dart';
 import '../../../core/models/conversation.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
+import '../../../core/services/chat/bracket_instruction_parser.dart';
 import '../../../core/models/reasoning_request.dart';
 import '../../../core/models/workspace_binding.dart';
 import '../../../core/providers/workspace_provider.dart';
@@ -2743,10 +2745,22 @@ class HomePageController extends ChangeNotifier {
       );
       return;
     }
-    final input = _messageBuilderService.parseInputFromMessage(
+    var input = _messageBuilderService.parseInputFromMessage(
       message,
       includeMediaFilePathsAsImages: false,
     );
+    // 简星：若这条消息存了原始输入（含括号指令），编辑时回填完整原文。
+    final originalInput = MessageGenerationService.readOriginalInput(message.parts);
+    if (originalInput != null && originalInput.isNotEmpty) {
+      input = ChatInputData(
+        text: originalInput,
+        quotes: input.quotes,
+        imagePaths: input.imagePaths,
+        documents: input.documents,
+        draftSubmission: input.draftSubmission,
+        uiContext: input.uiContext,
+      );
+    }
     final messageId = message.id;
     final owner = _composerOwner;
     if (owner != null && !_chatService.isTemporaryConversation(owner)) {
@@ -2867,6 +2881,22 @@ class HomePageController extends ChangeNotifier {
       input,
       assistant: assistant,
     );
+
+    // 简星：编辑重发时把编辑框里的文字重新走括号解析，
+    // 新加/改动的本轮指令立刻生效；删了指令就清掉，不再读旧指令。
+    final bracketParsed = BracketInstructionParser.parse(input.text.trim());
+    try {
+      await _chatService.updateConversationExtras(conversation.id, (extras) {
+        final next = Map<String, dynamic>.from(extras);
+        if (bracketParsed.instruction.isNotEmpty) {
+          next[ConversationPromptSettings.bracketInstructionKey] =
+              bracketParsed.instruction;
+        } else {
+          next.remove(ConversationPromptSettings.bracketInstructionKey);
+        }
+        return next;
+      });
+    } catch (_) {}
 
     await _chatService.clearConversationSuggestions(conversation.id);
     if (currentConversation?.id == conversation.id) {
