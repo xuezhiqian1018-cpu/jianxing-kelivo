@@ -1021,16 +1021,23 @@ class MessageGenerationService {
         if (mergedSetting.isNotEmpty) {
           next[ConversationPromptSettings.userSettingKey] = mergedSetting;
         }
-        // 简星：本轮指令累积保留，不再用完即清。
-        // 新指令按行去重叠加到旧指令后面，模型每一轮都能看到此前所有指令。
-        final existingInstruction = settings.bracketInstruction;
-        final mergedInstruction = mergeBracketInstruction(
-          existingInstruction,
+        // 简星：括号指令分成两份。
+        // 1) 历史累积：把本轮指令按行去重append，只用于让模型看到用户提过什么。
+        final mergedHistory = mergeBracketHistory(
+          settings.bracketInstruction,
           bracketParsed.instruction,
         );
-        if (mergedInstruction.isNotEmpty) {
-          next[ConversationPromptSettings.bracketInstructionKey] =
-              mergedInstruction;
+        if (mergedHistory.isNotEmpty) {
+          next[ConversationPromptSettings.bracketInstructionKey] = mergedHistory;
+        }
+        // 2) 本轮生效指令：本轮写了就用本轮的；没写则沿用最近一条，不清空。
+        final effective = bracketParsed.instruction.isNotEmpty
+            ? bracketParsed.instruction
+            : settings.activeInstruction;
+        if (effective.isNotEmpty) {
+          next[ConversationPromptSettings.activeInstructionKey] = effective;
+        } else {
+          next.remove(ConversationPromptSettings.activeInstructionKey);
         }
         return next;
       });
@@ -1215,9 +1222,9 @@ class MessageGenerationService {
     return null;
   }
 
-  /// 简星：把本轮解析出的括号指令合并进已有指令，按行去重、旧的在前新的在后。
-  /// 指令不再用完即清——累积保留，模型每一轮都能看到此前所有指令。
-  static String mergeBracketInstruction(String existing, String addition) {
+  /// 简星：把本轮解析出的括号指令按行去重叠加到历史里（旧的在前，新的在后）。
+  /// 历史只用于让模型看到「用户提过什么」，不作为本轮必须遵守的指令。
+  static String mergeBracketHistory(String existing, String addition) {
     final result = <String>[];
     final seen = <String>{};
     for (final source in [existing, addition]) {
