@@ -293,16 +293,13 @@ class MessageBuilderService {
       modelId,
       conversation: promptConversation,
     );
-    if (conversation?.summary?.trim().isNotEmpty == true &&
-        conversation!.truncateIndex < 0 &&
-        chatService
-            .contextOperationsFor(conversation.id)
-            .every((op) => op.revoked) &&
-        conversation.lastSummarizedMessageCount ==
-            await chatService.resolveMessageCount(conversation.id)) {
+    // 简星 v1.5.2：窗口记忆只要非空就注入给模型，让模型每轮都能读到当前窗口概要。
+    // 旧版要求 lastSummarizedMessageCount 正好等于当前消息数且没有上下文操作，
+    // 对话进行中几乎永远不成立，导致窗口记忆写进去了模型也从来看不到。
+    if (conversation?.summary?.trim().isNotEmpty == true) {
       _appendToSystemMessage(
         messages,
-        'Conversation summary:\n${conversation.summary}',
+        'Conversation summary:\n${conversation!.summary}',
         source: ContextSource.systemPrompt,
       );
     }
@@ -2141,6 +2138,23 @@ class MessageBuilderService {
           '${ConversationPromptSettings.settingRewriteBegin}\n'
           '（此处放整理后的完整设定档案）\n'
           '${ConversationPromptSettings.settingRewriteEnd}',
+        );
+      }
+      // 简星 v1.5.2：满6轮时，借同一次请求捎带「窗口记忆概要」任务。
+      // 让模型把这段剧情压成一段概要，用隐藏标记附在正文末尾，程序提取写进窗口记忆。
+      // 与设定整理可同时下发，模型一次输出两段标记，不多发任何请求。
+      final pendingWindowMem =
+          conversation?.extras[ConversationPromptSettings.windowMemoryPendingKey];
+      if (pendingWindowMem == true || pendingWindowMem == 'true') {
+        extraInstructions.add(
+          '【内部任务｜窗口记忆概要，仅程序读取，绝不要在剧情正文里提及本任务】\n'
+          '照常续写剧情。剧情写完后另起一段，用两三句话把到目前为止这段剧情压成一段概要，'
+          '说清楚发生了什么、人物处境和当前进展，让没看过前面内容的人也能接上。\n'
+          '把这段概要原样包在下面这对标记之间输出'
+          '（这对标记和其中的概要都只供程序读取，切勿在正文或对白里出现、朗读或提及）：\n'
+          '${ConversationPromptSettings.windowMemoryBegin}\n'
+          '（此处放这段剧情的概要）\n'
+          '${ConversationPromptSettings.windowMemoryEnd}',
         );
       }
     }
