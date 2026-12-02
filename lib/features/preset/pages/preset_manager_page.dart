@@ -395,6 +395,16 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     }
   }
 
+  /// 拖动排序：按手柄把条目从 oldIndex 移到 newIndex。
+  /// Flutter 3.47 的 onReorderItem 传来的 newIndex 已是目标位置，无需再减一。
+  void _reorderPrompt(int oldIndex, int newIndex) {
+    setState(() {
+      if (oldIndex == newIndex || newIndex < 0 || newIndex >= _prompts.length) return;
+      final item = _prompts.removeAt(oldIndex);
+      _prompts.insert(newIndex, item);
+    });
+  }
+
   Future<void> _addPrompt() async {
     final nameCtrl = TextEditingController();
     final ok = await showDialog<bool>(
@@ -498,79 +508,103 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
           TextButton(onPressed: _saveBack, child: const Text('保存')),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
-        children: [
-          _sectionTitle(context, '采样参数'),
-          _numRow(context, '温度', _tempCtrl),
-          _numRow(context, 'Top P', _topPCtrl),
-          _numRow(context, 'Top K', _topKCtrl),
-          _numRow(context, '重复惩罚', _repCtrl),
-          _numRow(context, '频率惩罚', _freqCtrl),
-          _numRow(context, '存在惩罚', _presCtrl),
-          _numRow(context, '最大输出 token 数', _maxTokCtrl),
-          _numRow(context, '最大上下文', _maxCtxCtrl),
-          _sectionTitle(context, '提示词条目'),
-          ..._prompts.asMap().entries.map((entry) {
-            final i = entry.key;
-            final p = entry.value;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: IosCardPress(
-                baseColor: cs.surface,
-                borderRadius: BorderRadius.circular(10),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                onTap: () => _editPrompt(i),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.name.isEmpty ? '条目' : p.name,
-                              style: TextStyle(fontSize: 13, color: cs.onSurface)),
-                          Text(
-                            p.content.trim().isEmpty ? '（空，点进去写）' : p.content.trim(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+            sliver: SliverList.list(children: [
+              _sectionTitle(context, '采样参数'),
+              _numRow(context, '温度', _tempCtrl),
+              _numRow(context, 'Top P', _topPCtrl),
+              _numRow(context, 'Top K', _topKCtrl),
+              _numRow(context, '重复惩罚', _repCtrl),
+              _numRow(context, '频率惩罚', _freqCtrl),
+              _numRow(context, '存在惩罚', _presCtrl),
+              _numRow(context, '最大输出 token 数', _maxTokCtrl),
+              _numRow(context, '最大上下文', _maxCtxCtrl),
+              _sectionTitle(context, '提示词条目'),
+            ]),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            sliver: SliverReorderableList(
+              itemCount: _prompts.length,
+              onReorderItem: _reorderPrompt,
+              itemBuilder: (context, i) {
+                final p = _prompts[i];
+                return Padding(
+                  key: ValueKey('preset-prompt-${p.identifier}'),
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: IosCardPress(
+                    baseColor: cs.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    onTap: () => _editPrompt(i),
+                    child: Row(
+                      children: [
+                        ReorderableDragStartListener(
+                          index: i,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Icon(Lucide.Grip, size: 18, color: cs.onSurfaceVariant),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.name.isEmpty ? '条目' : p.name,
+                                  style: TextStyle(fontSize: 13, color: cs.onSurface)),
+                              Text(
+                                p.content.trim().isEmpty ? '（空，点进去写）' : p.content.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(Lucide.ChevronRight, size: 16, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Switch(
+                          value: p.enabled,
+                          onChanged: (v) => setState(() => _prompts[i] = p.copyWith(enabled: v)),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    Icon(Lucide.ChevronRight, size: 16, color: cs.onSurfaceVariant),
-                    const SizedBox(width: 6),
-                    Switch(
-                      value: p.enabled,
-                      onChanged: (v) => setState(() => _prompts[i] = p.copyWith(enabled: v)),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _addPrompt,
-              icon: Icon(Lucide.Plus, size: 15, color: cs.onSurfaceVariant),
-              label: Text('新增条目', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                  ),
+                );
+              },
             ),
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: widget.conversationId != null && widget.conversationId!.isNotEmpty
-                  ? _saveBack
-                  : _applyToConversation,
-              child: Text(
-                widget.conversationId != null && widget.conversationId!.isNotEmpty
-                    ? '保存到本窗口'
-                    : '应用到本窗口',
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+            sliver: SliverList.list(children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _addPrompt,
+                  icon: Icon(Lucide.Plus, size: 15, color: cs.onSurfaceVariant),
+                  label: Text('新增条目', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                ),
               ),
-            ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: widget.conversationId != null && widget.conversationId!.isNotEmpty
+                      ? _saveBack
+                      : _applyToConversation,
+                  child: Text(
+                    widget.conversationId != null && widget.conversationId!.isNotEmpty
+                        ? '保存到本窗口'
+                        : '应用到本窗口',
+                  ),
+                ),
+              ),
+            ]),
           ),
         ],
       ),
