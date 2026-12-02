@@ -1021,12 +1021,16 @@ class MessageGenerationService {
         if (mergedSetting.isNotEmpty) {
           next[ConversationPromptSettings.userSettingKey] = mergedSetting;
         }
-        // 本轮指令每轮覆盖：有则写，无则清，避免残留到下一轮
-        if (bracketParsed.instruction.isNotEmpty) {
+        // 简星：本轮指令累积保留，不再用完即清。
+        // 新指令按行去重叠加到旧指令后面，模型每一轮都能看到此前所有指令。
+        final existingInstruction = settings.bracketInstruction;
+        final mergedInstruction = mergeBracketInstruction(
+          existingInstruction,
+          bracketParsed.instruction,
+        );
+        if (mergedInstruction.isNotEmpty) {
           next[ConversationPromptSettings.bracketInstructionKey] =
-              bracketParsed.instruction;
-        } else {
-          next.remove(ConversationPromptSettings.bracketInstructionKey);
+              mergedInstruction;
         }
         return next;
       });
@@ -1209,6 +1213,21 @@ class MessageGenerationService {
       }
     }
     return null;
+  }
+
+  /// 简星：把本轮解析出的括号指令合并进已有指令，按行去重、旧的在前新的在后。
+  /// 指令不再用完即清——累积保留，模型每一轮都能看到此前所有指令。
+  static String mergeBracketInstruction(String existing, String addition) {
+    final result = <String>[];
+    final seen = <String>{};
+    for (final source in [existing, addition]) {
+      for (final raw in source.split('\n')) {
+        final line = raw.trim();
+        if (line.isEmpty) continue;
+        if (seen.add(line)) result.add(line);
+      }
+    }
+    return result.join('\n');
   }
 
   /// Derived text body for callers that still need a plain string.
