@@ -2098,17 +2098,18 @@ class MessageBuilderService {
       conversation?.extras ?? const {},
     );
     var prompt = convSettings.effectiveSystemPrompt(assistant);
-    // 简星：用户设定作为硬约束注入，必须严格遵守，不得 ooc。
+    // 简星：用户设定作为主要约束注入，约七成遵循、留三成自然发挥，避免僵硬。
     final extraInstructions = <String>[];
     if (convSettings.userSetting.trim().isNotEmpty) {
       extraInstructions.add(
-        '【用户设定｜必须严格遵守，不得违背】\n'
+        '【用户设定｜主要遵循（约七成），允许少量自然发挥】\n'
         '${convSettings.userSetting.trim()}\n'
-        '（以上是 {nickname} 的设定，是硬性要求，不是可参考可不参考的资料。'
-        '每一轮都必须严格遵守：写 {nickname} 的性格、说话方式、行为习惯、情绪反应时'
-        '一律以此为准，绝不做出与设定相反或有冲突的举动。'
-        '哪怕剧情发展好像需要，也不能违反这份设定；如设定说 {nickname} 不爱讲话，'
-        '就不能让 {nickname} 主动怼人、长篇大论或做出与性格相悖的行为。）',
+        '（以上是 {nickname} 的设定。请以约七成的力度遵循：写 {nickname} 的性格、'
+        '说话方式、行为习惯、情绪反应时，以此为基准，绝大多数情况都照着来，'
+        '不要写出与设定明显相反的举动——比如设定说不爱讲话，就别让 {nickname} '
+        '主动怼人、长篇大论。同时保留约三成的自然发挥空间，让剧情和情绪能自然流动，'
+        '不必逐字机械照搬，也别为了死守设定而让对话变得僵硬。整体以贴合设定为主、'
+        '自然流畅为辅。）',
       );
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
