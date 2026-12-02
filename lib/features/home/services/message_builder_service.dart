@@ -2112,7 +2112,11 @@ class MessageBuilderService {
       );
     }
     if (convSettings.bracketInstruction.trim().isNotEmpty) {
-      extraInstructions.add('【本轮指令】\n${convSettings.bracketInstruction.trim()}');
+      extraInstructions.add(
+        '【指令｜历次累积，全程有效】\n'
+        '${convSettings.bracketInstruction.trim()}\n'
+        '（以上是历次对话里累积的指令，每一轮都要遵守；若新旧冲突，以靠后的为准。）',
+      );
     }
     // 简星：排版引导（用户在设置页可编辑），教模型按格式输出对话/拟声/旁白。
     if (formattingGuide != null && formattingGuide.trim().isNotEmpty) {
