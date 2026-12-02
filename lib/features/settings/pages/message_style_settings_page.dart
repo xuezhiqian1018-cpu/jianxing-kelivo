@@ -118,6 +118,21 @@ class _MessageStyleSettingsBodyState extends State<MessageStyleSettingsBody> {
   ThemeData? _cachedLightTheme;
   ThemeData? _cachedDarkTheme;
   String? _previewThemeKey;
+  late final TextEditingController _formattingGuideController;
+
+  @override
+  void initState() {
+    super.initState();
+    _formattingGuideController = TextEditingController(
+      text: context.read<SettingsProvider>().formattingGuide,
+    );
+  }
+
+  @override
+  void dispose() {
+    _formattingGuideController.dispose();
+    super.dispose();
+  }
 
   bool get _isEditingDark =>
       _editingDark ?? Theme.of(context).brightness == Brightness.dark;
@@ -391,12 +406,98 @@ class _MessageStyleSettingsBodyState extends State<MessageStyleSettingsBody> {
       ],
     );
 
+    final formattingCard = SectionCard(
+      children: [
+        _SwitchRow(
+          label: '对话大字',
+          subtitle: '人物说的话用引号加粗时，渲染成大字',
+          value: settings.quotedBoldFontSizeEnabled,
+          onChanged: settings.setQuotedBoldFontSizeEnabled,
+        ),
+        if (settings.quotedBoldFontSizeEnabled) ...[
+          _iosDivider(context),
+          _SliderRow(
+            label: '大字字号',
+            valueText: settings.quotedBoldFontSize.round().toString(),
+            child: _ThemedSlider(
+              value: settings.quotedBoldFontSize,
+              min: 16,
+              max: 30,
+              stepSize: 1,
+              onChanged: settings.setQuotedBoldFontSize,
+            ),
+          ),
+        ],
+        _iosDivider(context),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '排版引导（可编辑）',
+                style: TextStyle(fontSize: 15, color: cs.onSurface.withValues(alpha: 0.9)),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '随每条消息发给模型，教它按格式输出；改完立刻生效',
+                style: TextStyle(fontSize: 12, height: 1.25, color: cs.onSurface.withValues(alpha: 0.52)),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _formattingGuideController,
+                maxLines: 8,
+                minLines: 6,
+                style: TextStyle(fontSize: 13, height: 1.5, color: cs.onSurface),
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: cs.surfaceContainerLowest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: cs.outlineVariant),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: cs.outlineVariant),
+                  ),
+                  contentPadding: const EdgeInsets.all(12),
+                ),
+                onChanged: settings.setFormattingGuide,
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () {
+                      settings.resetFormattingGuide();
+                      _formattingGuideController.text = SettingsProvider.defaultFormattingGuide;
+                    },
+                    child: const Text('恢复默认'),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () {
+                      settings.setFormattingGuide('');
+                      _formattingGuideController.clear();
+                    },
+                    child: const Text('清空'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         child: Column(
           children: [
+            formattingCard,
+            const SizedBox(height: 12),
             stylePicker,
             const SizedBox(height: 12),
             layoutCard,
