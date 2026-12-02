@@ -114,7 +114,9 @@ class ConversationPromptSettings {
       systemPromptEnabled: extras[systemPromptEnabledKey] != false,
       instructionIds: ids(instructionIdsKey),
       worldBookIds: ids(worldBookIdsKey),
-      userSetting: extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
+      userSetting: _adaptUserSetting(
+        extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
+      ),
       bracketInstruction: extras[bracketInstructionKey] is String ? extras[bracketInstructionKey] as String : '',
       activeInstruction: extras[activeInstructionKey] is String ? extras[activeInstructionKey] as String : '',
       temperature: dbl(temperatureKey),
@@ -171,6 +173,25 @@ class ConversationPromptSettings {
     if (backgroundImage != null) next[backgroundImageKey] = backgroundImage;
     if (backgroundOpacity != null) next[backgroundOpacityKey] = backgroundOpacity;
     return next;
+  }
+
+  /// 简星：把【】里追加进来的口语设定句转成「字段：值」条目格式。
+  /// 例：「我的身高是182cm」→「身高：182cm」。
+  /// 已是条目格式或无明确「是/为」的行保持原样，幂等，不破坏手写的整段设定。
+  static String _adaptUserSetting(String raw) {
+    if (raw.trim().isEmpty) return raw;
+    final lineRe = RegExp(r'^我的?(.{1,12}?)(?:是|为)(.+)$');
+    final hasColon = RegExp(r'[：:]');
+    return raw.split('\n').map((line) {
+      final t = line.trim();
+      if (t.isEmpty || t.contains(hasColon)) return line;
+      final m = lineRe.firstMatch(t);
+      if (m == null) return line;
+      final field = m.group(1)!.trim();
+      final value = m.group(2)!.trim();
+      if (field.isEmpty || value.isEmpty) return line;
+      return '$field：$value';
+    }).join('\n');
   }
 }
 
