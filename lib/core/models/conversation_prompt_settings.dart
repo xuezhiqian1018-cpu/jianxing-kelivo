@@ -38,6 +38,8 @@ class ConversationPromptSettings {
   /// 简星 v1.5.1：本轮有新【】设定时写入的一次性隐藏标志，触发模型"整理重写设定"。
   /// 界面不可见、不进设置页、生成完成后清除。
   static const settingRewritePendingKey = 'prompt.settingRewritePending';
+  /// 简星 v1.6.0：本轮新写的【】设定原文，作为"本轮必须遵守的指令"注入，用完即清。
+  static const activeSettingKey = 'prompt.activeSetting';
   /// 模型把整理后的完整设定档案包在这对隐藏标记里返回，界面显示层会整段吞掉。
   /// 用类 XML 标记，模型输出准确率最高；正文几乎不可能误触发。
   static const settingRewriteBegin = '<<JXCFG>>';
@@ -252,6 +254,72 @@ class ConversationPromptSettings {
     var out = _stripBetween(text, settingRewriteBegin, settingRewriteEnd);
     out = _stripBetween(out, windowMemoryBegin, windowMemoryEnd);
     return out;
+  }
+
+  /// 简星 v1.6.0：剥掉【】设定里的情绪发泄外壳，只留设定信息本身。
+  /// 例如「我都说了我的性格是xx的你个傻逼」→「我的性格是xx」。
+  /// 只剥明确的重复强调词和句尾辱骂词；设定信息一个字不改。
+  /// 保护：若剥完只剩空串或以「是/为」结尾（说明辱骂词其实是设定宾语，如
+  /// 「口头禅是你个傻逼」），则原句保留，不误伤真正的设定。
+  static String cleanEmotionalSetting(String raw) {
+    var s = raw.trim();
+    if (s.isEmpty) return s;
+    final head = RegExp(
+      r'^(?:我都说了|我都说过|我都讲过|我跟你说过|我说了多少遍|说了多少遍|讲了多少遍|记住了?|记好了?|听好了?|注意|妈的|他妈的|草|该死|靠|喂|哎|唉|哎呀)[，,。!！?？:：\s]*',
+    );
+    for (var i = 0; i < 4; i++) {
+      final m = head.firstMatch(s);
+      if (m == null) break;
+      s = s.substring(m.end).trim();
+    }
+    final tail = RegExp(
+      r'[，,。!！\s]*(?:你个傻逼|你这个傻逼|你个白痴|你这个白痴|傻逼|白痴|妈的|他妈的|草|该死|烦死了|气死我了|真的服了|无语)[，,。!！\s]*$',
+    );
+    final m = tail.firstMatch(s);
+    if (m != null && m.start > 0) {
+      final candidate = s.substring(0, m.start).trim();
+      if (candidate.length >= 2 &&
+          !RegExp(r'[是为]$').hasMatch(candidate)) {
+        // 剥掉辱骂词后，去掉句尾悬空的语气「的」（如「性格是xx的你个傻逼」→「性格是xx」）。
+        s = candidate.replaceFirst(RegExp(r'的$'), '').trim();
+        if (s.isEmpty) s = candidate;
+      }
+    }
+    return s.isEmpty ? raw.trim() : s;
+  }
+
+  /// 简星 v1.6.0：本地设定整理。不靠模型吐标记，100% 当场生效、零花费。
+  /// 规则：先剥情绪外壳 → 逐行字段化（复用 _adaptUserSetting）→ 按行去重。
+  /// 保留全部设定原意，不新增、不删减、不合并语义；已带冒号的整段设定原样保留。
+  static String normalizeUserSettingLocal(String raw) {
+    if (raw.trim().isEmpty) return raw;
+    final adapted = raw.split('\n').map((line) {
+      return _adaptUserSetting(cleanEmotionalSetting(line));
+    }).join('\n');
+    final seen = <String>{};
+    final kept = <String>[];
+    for (final line in adapted.split('\n')) {
+      final key = line.trim();
+      if (key.isEmpty) continue;
+      if (seen.contains(key)) continue;
+      seen.add(key);
+      kept.add(line);
+    }
+    return kept.join('\n');
+  }
+
+  /// 简星 v1.6.0：本地窗口记忆概要兜底。当模型没按约定吐 <<JXMEM>> 标记时，
+  /// 程序直接从本轮可见正文提取一段概要写进窗口记忆，保证一定生效、零花费。
+  /// 输入是已经剥掉隐藏标记的可见正文；输出是简短的一两句话。
+  static String localWindowSummary(String visibleContent) {
+    var text = stripHiddenBlocks(visibleContent).trim();
+    if (text.isEmpty) return '';
+    // 去掉 markdown 加粗/斜体符号，取前若干字符避免概要过长。
+    text = text.replaceAll(RegExp(r'[\*`~>]'), '');
+    text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    const max = 160;
+    if (text.length > max) text = '${text.substring(0, max)}…';
+    return text;
   }
 }
 
