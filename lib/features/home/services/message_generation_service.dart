@@ -1021,6 +1021,13 @@ class MessageGenerationService {
         if (mergedSetting.isNotEmpty) {
           next[ConversationPromptSettings.userSettingKey] = mergedSetting;
         }
+        // 简星 v1.5.1：每轮先重置一次性标志，再按本轮是否有新【】设定决定是否写入。
+        // 这样即使上一轮生成失败残留标志，也不会误触发整理。
+        next.remove(ConversationPromptSettings.settingRewritePendingKey);
+        if (bracketParsed.userSetting.isNotEmpty) {
+          next[ConversationPromptSettings.settingRewritePendingKey] =
+              bracketParsed.userSetting;
+        }
         // 简星：括号指令分成两份。
         // 1) 历史累积：把本轮指令按行去重append，只用于让模型看到用户提过什么。
         final mergedHistory = mergeBracketHistory(
