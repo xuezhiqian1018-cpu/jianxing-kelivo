@@ -546,7 +546,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                           index: i,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Icon(Lucide.Grip, size: 18, color: cs.onSurfaceVariant),
+                            child: Icon(Lucide.GripVertical, size: 18, color: cs.onSurfaceVariant),
                           ),
                         ),
                         const SizedBox(width: 4),
