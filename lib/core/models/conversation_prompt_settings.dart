@@ -35,6 +35,13 @@ class ConversationPromptSettings {
   /// 简星：本窗口是否启用系统提示（指令/预设）。已改为默认开启、界面不再显示，
   /// 指令与预设恒生效。保留 key 仅为兼容旧数据，不影响行为。
   static const systemPromptEnabledKey = 'prompt.systemPromptEnabled';
+  /// 简星 v1.5.1：本轮有新【】设定时写入的一次性隐藏标志，触发模型"整理重写设定"。
+  /// 界面不可见、不进设置页、生成完成后清除。
+  static const settingRewritePendingKey = 'prompt.settingRewritePending';
+  /// 模型把整理后的完整设定档案包在这对隐藏标记里返回，界面显示层会整段吞掉。
+  /// 用类 XML 标记，模型输出准确率最高；正文几乎不可能误触发。
+  static const settingRewriteBegin = '<<JXCFG>>';
+  static const settingRewriteEnd = '<</JXCFG>>';
 
   final String systemPrompt;
   /// 预设的 system 正文，独立于用户自己填的「指令」。
@@ -192,6 +199,42 @@ class ConversationPromptSettings {
       if (field.isEmpty || value.isEmpty) return line;
       return '$field：$value';
     }).join('\n');
+  }
+
+  /// 简星 v1.5.1：从模型原始正文里提取被隐藏标记包住的"整理后完整设定"。
+  /// 标记缺失、未闭合、内容为空都返回 null，调用方据此保护原设定不写回。
+  static String? extractSettingRewrite(String raw) {
+    final start = raw.indexOf(settingRewriteBegin);
+    if (start < 0) return null;
+    final bodyStart = start + settingRewriteBegin.length;
+    final end = raw.indexOf(settingRewriteEnd, bodyStart);
+    if (end < 0) return null;
+    final payload = raw.substring(bodyStart, end).trim();
+    if (payload.isEmpty) return null;
+    return payload;
+  }
+
+  /// 简星 v1.5.1：把隐藏标记及其中的设定档案从"给用户看的正文"里剥掉。
+  /// 流式过程中标记可能只到达一半：开始标记出现但还没闭合时，
+  /// 隐藏从开始标记到末尾的全部内容，绝不让整理过程在界面上闪现。
+  static String stripSettingRewrite(String text) {
+    final start = text.indexOf(settingRewriteBegin);
+    if (start >= 0) {
+      final bodyStart = start + settingRewriteBegin.length;
+      final end = text.indexOf(settingRewriteEnd, bodyStart);
+      if (end < 0) return text.substring(0, start);
+      final tail = text.substring(end + settingRewriteEnd.length);
+      return text.substring(0, start) + tail;
+    }
+    // 开始标记尚未完整到达时，藏掉末尾出现的前缀，避免逐字闪出半个标记。
+    // 最小取 2 个字符（<<），单个 < 不处理，避免误伤正常正文结尾。
+    final begin = settingRewriteBegin;
+    for (var len = begin.length - 1; len >= 2; len--) {
+      if (text.length >= len && text.endsWith(begin.substring(0, len))) {
+        return text.substring(0, text.length - len);
+      }
+    }
+    return text;
   }
 }
 
