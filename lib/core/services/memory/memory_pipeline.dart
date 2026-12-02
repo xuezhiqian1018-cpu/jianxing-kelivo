@@ -713,16 +713,70 @@ class MemoryPipelineService {
       );
     }
 
-    // ── Smart Add / Profile Distiller ────────────────────────────────────
-    // 简星 v1.5.1：用户要求把 6 轮静默压缩的结果「从助手级长期记忆改成窗口级
-    // 的窗口记忆」。因此不再调用 smartAdd.addMany 写入长期记忆库，也不跑
-    // profileDistiller（同样是助手级）；这两步在 trace 里标记为跳过。
-    // 已存在于长期记忆库的旧数据不动、不删，只是不再新增。
-    _skipStep(handle, MemoryTraceStepKind.smartAdd);
-    _skipStep(handle, MemoryTraceStepKind.profileDistiller);
+    // ── Smart Add ─────────────────────────────────────────────────────────
+    final smartItems = <SmartAddItem>[
+      for (final item in extracted.items)
+        () {
+          final scope = MemorySmartAdd.resolveScopeForExtracted(
+            policy: assistant.memoryWriteScope,
+            scopeAttr: item.scopeAttr,
+          );
+          return SmartAddItem(
+            type: item.type,
+            content: item.content,
+            scope: scope,
+            assistantId: scope == MemoryScope.assistant ? assistant.id : null,
+          );
+        }(),
+    ];
 
-    // 把这段窗口提炼出的记忆写进「窗口记忆」（conversation.summary，每窗口独立）。
-    await _writeWindowMemory(conversationId, extracted.items);
+    final smartStep = handle?.beginStep(MemoryTraceStepKind.smartAdd);
+    final smart = await smartAdd.addMany(
+      items: smartItems,
+      visibilityAssistantId: assistant.id,
+      source: MemorySource.extracted,
+      lang: lang,
+      mode: assistant.memorySmartAddMode,
+      llmCall: llmCall,
+      perItemOverrideZh: settings.memorySmartAddPromptZh,
+      perItemOverrideEn: settings.memorySmartAddPromptEn,
+      batchOverrideZh: settings.memorySmartAddBatchPromptZh,
+      batchOverrideEn: settings.memorySmartAddBatchPromptEn,
+      traceStep: smartStep,
+    );
+    smartStep?.setParsedJson({
+      'identityChanged': smart.identityChanged,
+      'results': [for (final r in smart.results) r.toToolJson()],
+    });
+    smartStep?.finish(MemoryTraceStepStatus.success);
+
+    // ── Profile Distiller (identity changes only) ─────────────────────────
+    if (smart.identityChanged) {
+      final distillStep = handle?.beginStep(
+        MemoryTraceStepKind.profileDistiller,
+      );
+      try {
+        final ok = await distiller.run(
+          lang: lang,
+          assistantId: assistant.id,
+          llmCall: llmCall,
+          overrideZh: settings.memoryProfileDistillPromptZh,
+          overrideEn: settings.memoryProfileDistillPromptEn,
+          traceStep: distillStep,
+        );
+        distillStep?.finish(
+          ok ? MemoryTraceStepStatus.success : MemoryTraceStepStatus.failed,
+          error: ok ? null : 'distill_failed',
+        );
+      } catch (e) {
+        debugPrint('MemoryPipeline distiller failed: $e');
+        distillStep?.finish(MemoryTraceStepStatus.failed, error: e.toString());
+      }
+    } else {
+      _skipStep(handle, MemoryTraceStepKind.profileDistiller);
+    }
+
+    // Smart Add (including degraded) and Distiller failure both advance (§12.8).
     await _advance(conversationId, windowEnd);
     _windowFailures.remove(failureKey);
     return MemoryOrganizeResult(
@@ -785,37 +839,6 @@ class MemoryPipelineService {
       error: error,
       windowSize: windowSize,
     );
-  }
-
-  /// 简星 v1.5.1：6轮静默压缩成功后，把这段窗口提炼出的记忆写进「窗口记忆」
-  /// （conversation.summary，每窗口独立，设置页可见可改）。
-  /// 不额外发请求：直接用本次 extract 出来的条目内容汇总成概要。
-  /// 累积不覆盖：新概要追加在旧窗口记忆后面，按行去重，绝不丢已有记忆。
-  Future<void> _writeWindowMemory(
-    String conversationId,
-    List<MemoryExtractedItem> items,
-  ) async {
-    final lines = <String>[];
-    for (final item in items) {
-      final text = item.content.trim();
-      if (text.isEmpty) continue;
-      for (final line in text.split('\n')) {
-        final t = line.trim();
-        if (t.isNotEmpty && !lines.contains(t)) lines.add(t);
-      }
-    }
-    if (lines.isEmpty) return;
-    final addition = lines.join('\n');
-    final convo = chatService.getConversation(conversationId);
-    final previous = (convo?.summary ?? '').trim();
-    if (previous.contains(addition)) return;
-    final merged = previous.isEmpty ? addition : '$previous\n$addition';
-    // 用当前消息数作为水位，避免与"5条自动摘要"互相打架。
-    final msgCount = chatService.getMessageCount(conversationId);
-    final count = msgCount >= 0 ? msgCount : 0;
-    try {
-      await chatService.updateConversationSummary(conversationId, merged, count);
-    } catch (_) {}
   }
 
   Future<void> _advance(String conversationId, int order) async {
