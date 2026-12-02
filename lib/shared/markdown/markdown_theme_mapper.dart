@@ -81,6 +81,10 @@ MarkstreamTheme mapMarkdownTheme(
         ? settings.codeFontFamily!
         : 'monospace',
     fontWeightResolver: AppFontWeights.normalize,
+    // Jianxing: quoted bold dialogue renders larger when enabled.
+    quotedBoldFontSize: settings.quotedBoldFontSizeEnabled
+        ? settings.quotedBoldFontSize
+        : null,
   );
   if (settings.useLegacyCodeBlockStyle) {
     theme = theme.copyWith(
