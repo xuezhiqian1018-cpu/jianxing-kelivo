@@ -308,18 +308,21 @@ class ConversationPromptSettings {
     return kept.join('\n');
   }
 
-  /// 简星 v1.6.0：本地窗口记忆概要兜底。当模型没按约定吐 <<JXMEM>> 标记时，
-  /// 程序直接从本轮可见正文提取一段概要写进窗口记忆，保证一定生效、零花费。
-  /// 输入是已经剥掉隐藏标记的可见正文；输出是简短的一两句话。
-  static String localWindowSummary(String visibleContent) {
-    var text = stripHiddenBlocks(visibleContent).trim();
-    if (text.isEmpty) return '';
-    // 去掉 markdown 加粗/斜体符号，取前若干字符避免概要过长。
-    text = text.replaceAll(RegExp(r'[\*`~>]'), '');
-    text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    const max = 160;
-    if (text.length > max) text = '${text.substring(0, max)}…';
-    return text;
+  /// 简星 v1.7.0：本地窗口记忆兜底。本地做不了人物关系的智能整理，
+  /// 只负责保守累积、绝不丢内容：上一版档案原样保留，新剧情作为「待整理素材」附在后面，
+  /// 等后续模型守约吐 <<JXMEM>> 时再正式整理成档案。
+  /// oldSummary = 上一版档案；newMaterial = 本轮正文 + 最近几条历史拼成的素材。
+  static String localWindowSummary(String oldSummary, String newMaterial) {
+    final old = stripHiddenBlocks(oldSummary).trim();
+    var fresh = stripHiddenBlocks(newMaterial).trim();
+    // 新素材去掉 markdown 符号、压平空白，限长避免无限膨胀。
+    fresh = fresh.replaceAll(RegExp(r'[\*`~>]'), '');
+    fresh = fresh.replaceAll(RegExp(r'\s+'), ' ').trim();
+    const freshMax = 400;
+    if (fresh.length > freshMax) fresh = '${fresh.substring(0, freshMax)}…';
+    if (old.isEmpty) return fresh;
+    if (fresh.isEmpty) return old;
+    return '$old\n【待整理素材】\n$fresh';
   }
 }
 
