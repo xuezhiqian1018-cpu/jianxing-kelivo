@@ -2111,11 +2111,23 @@ class MessageBuilderService {
         '或需要把握人物性格、口吻、立场时，再回来对照这份资料来写。）',
       );
     }
-    if (convSettings.bracketInstruction.trim().isNotEmpty) {
+    // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
+    // 不作为本轮必须遵守的命令，避免旧指令束缚当前剧情。
+    final bracketHistory = convSettings.bracketInstruction.trim();
+    if (bracketHistory.isNotEmpty) {
       extraInstructions.add(
-        '【指令｜历次累积，全程有效】\n'
-        '${convSettings.bracketInstruction.trim()}\n'
-        '（以上是历次对话里累积的指令，每一轮都要遵守；若新旧冲突，以靠后的为准。）',
+        '【历史指令记录｜仅供参考，不要当成当前命令】\n'
+        '$bracketHistory\n'
+        '（以上只是用户在此前对话里提过的指令记录，让你知道用户想要什么风格，'
+        '不代表本轮还要照做。本轮真正要遵守的只有下面「本轮生效指令」，'
+        '若两者冲突，一律以本轮生效指令为准。）',
+      );
+    }
+    // 简星：本轮生效指令——当前消息写了就用它，没写则沿用最近一条，必须遵守。
+    final activeInstruction = convSettings.activeInstruction.trim();
+    if (activeInstruction.isNotEmpty) {
+      extraInstructions.add(
+        '【本轮生效指令｜必须遵守】\n$activeInstruction',
       );
     }
     // 简星：排版引导（用户在设置页可编辑），教模型按格式输出对话/拟声/旁白。
