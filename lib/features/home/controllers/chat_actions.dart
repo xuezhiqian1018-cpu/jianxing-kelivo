@@ -3296,61 +3296,71 @@ class ChatActions {
     // Replace extremely long inline base64 images with local files to avoid jank
     final processedContent = _transformAssistantContent(state);
 
-    // 简星 v1.5.1：本轮若捎带了「设定档案整理」任务，从模型原始正文（未剥离）
-    // 提取隐藏标记里的整理结果，覆盖写回 userSetting，再清掉一次性 pending 标志。
-    // 保护：标记缺失/未闭合/内容为空/疑似严重缩水时一律不写回，原设定分毫不丢。
+    // 简星 v1.6.0：
+    // ① 清掉本轮一次性的"本轮新增设定"标志和遗留的旧整理标志。
+    //    设定整理已在生成入口由本地确定性完成，不再靠模型吐标记写回。
+    // ② 窗口记忆：满6轮时，优先用模型吐的 <<JXMEM>> 概要；模型没吐则
+    //    程序从近期对话 + 本轮正文本地提取概要兜底，保证一定写入、零花费。
     try {
       final currentConv = chatService.getConversation(conversationId);
-      final hasPending = currentConv?.extras[
-              ConversationPromptSettings.settingRewritePendingKey] !=
-          null;
-      if (hasPending) {
-        final oldSetting = (currentConv?.extras[
-                    ConversationPromptSettings.userSettingKey] is String
-                ? currentConv!.extras[ConversationPromptSettings.userSettingKey]
-                    as String
-                : '')
-            .trim();
-        final rewritten =
-            ConversationPromptSettings.extractSettingRewrite(state.fullContentRaw);
-        final rewrittenOk = rewritten != null &&
-            rewritten.isNotEmpty &&
-            // 严重缩水保护：整理结果不得短于原设定的 45%，防止模型漏掉原意。
-            (oldSetting.isEmpty ||
-                rewritten.length >= (oldSetting.length * 0.45).round());
-        await chatService.updateConversationExtras(conversationId, (extras) {
-          final next = Map<String, dynamic>.from(extras);
-          if (rewrittenOk) {
-            next[ConversationPromptSettings.userSettingKey] = rewritten;
-          }
-          // 无论成功与否都清掉标志，避免下轮重复触发整理。
-          next.remove(ConversationPromptSettings.settingRewritePendingKey);
-          return next;
-        });
-      }
-
-      // 简星 v1.5.2：本轮若捎带了「窗口记忆概要」任务，从原始正文提取并覆盖
-      // 写进 conversation.summary（设置页可见，且下轮会注入给模型），推进水位。
       final hasWindowMemPending = currentConv?.extras[
               ConversationPromptSettings.windowMemoryPendingKey] !=
           null;
+      await chatService.updateConversationExtras(conversationId, (extras) {
+        final next = Map<String, dynamic>.from(extras);
+        next.remove(ConversationPromptSettings.settingRewritePendingKey);
+        next.remove(ConversationPromptSettings.activeSettingKey);
+        return next;
+      });
       if (hasWindowMemPending) {
-        final windowMem = ConversationPromptSettings.extractWindowMemory(
+        // 模型守约吐了标记 → 用它的润色概要；没吐 → 本地兜底提取。
+        var windowMem = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
+        if (windowMem == null || windowMem.isEmpty) {
+          final buf = StringBuffer();
+          // 本轮正文放最前，保证概要优先反映最新剧情（截断时先保留它）。
+          final currentVisible = ConversationPromptSettings.stripHiddenBlocks(
+            state.fullContentRaw,
+          ).trim();
+          if (currentVisible.isNotEmpty) buf.writeln(currentVisible);
+          // 再补最近的几条历史，取尾部最新消息，倒序向前，最多补 4 条。
+          final recent = chatService.getRecentMessages(conversationId);
+          var added = 0;
+          for (final m in recent.reversed) {
+            if (added >= 4) break;
+            if (m.role != 'user' && m.role != 'assistant') continue;
+            final visible = ConversationPromptSettings.stripHiddenBlocks(
+              m.content,
+            ).trim();
+            if (visible.isEmpty) continue;
+            buf.writeln(visible);
+            added++;
+          }
+          windowMem = ConversationPromptSettings.localWindowSummary(
+            buf.toString(),
+          );
+          if (windowMem.isEmpty) windowMem = null;
+        }
         final msgCount = chatService.getMessageCount(conversationId);
         final count = msgCount >= 0 ? msgCount : 0;
-        await chatService.updateConversationExtras(conversationId, (extras) {
-          final next = Map<String, dynamic>.from(extras);
-          if (windowMem != null && windowMem.isNotEmpty) {
-            next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
-          }
-          next.remove(ConversationPromptSettings.windowMemoryPendingKey);
-          return next;
-        });
         if (windowMem != null && windowMem.isNotEmpty) {
+          // 无论概要来自模型还是本地兜底，都推进水位并写进窗口记忆。
+          await chatService.updateConversationExtras(conversationId, (extras) {
+            final next = Map<String, dynamic>.from(extras);
+            next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+            next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+            return next;
+          });
           await chatService.updateConversationSummary(
             conversationId, windowMem, count);
+        } else {
+          // 实在提取不出内容，也清标志，避免下轮重复触发。
+          await chatService.updateConversationExtras(conversationId, (extras) {
+            final next = Map<String, dynamic>.from(extras);
+            next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+            return next;
+          });
         }
       }
     } catch (_) {}
