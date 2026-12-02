@@ -2883,19 +2883,27 @@ class HomePageController extends ChangeNotifier {
     );
 
     // 简星：编辑重发时把编辑框里的文字重新走括号解析，
-    // 新加的指令按行去重叠加到旧指令后面；指令累积保留，旧指令不丢，一起给模型。
+    // 新指令进历史累积（让模型看得到），同时作为本轮生效指令；
+    // 编辑后没写指令则沿用最近一条，不清空。
     final bracketParsed = BracketInstructionParser.parse(input.text.trim());
     try {
       await _chatService.updateConversationExtras(conversation.id, (extras) {
         final next = Map<String, dynamic>.from(extras);
         final settings = ConversationPromptSettings.fromExtras(extras);
-        final mergedInstruction = MessageGenerationService.mergeBracketInstruction(
+        final mergedHistory = MessageGenerationService.mergeBracketHistory(
           settings.bracketInstruction,
           bracketParsed.instruction,
         );
-        if (mergedInstruction.isNotEmpty) {
-          next[ConversationPromptSettings.bracketInstructionKey] =
-              mergedInstruction;
+        if (mergedHistory.isNotEmpty) {
+          next[ConversationPromptSettings.bracketInstructionKey] = mergedHistory;
+        }
+        final effective = bracketParsed.instruction.isNotEmpty
+            ? bracketParsed.instruction
+            : settings.activeInstruction;
+        if (effective.isNotEmpty) {
+          next[ConversationPromptSettings.activeInstructionKey] = effective;
+        } else {
+          next.remove(ConversationPromptSettings.activeInstructionKey);
         }
         return next;
       });
