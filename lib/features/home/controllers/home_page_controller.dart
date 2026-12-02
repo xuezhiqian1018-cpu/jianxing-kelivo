@@ -2890,6 +2890,24 @@ class HomePageController extends ChangeNotifier {
       await _chatService.updateConversationExtras(conversation.id, (extras) {
         final next = Map<String, dynamic>.from(extras);
         final settings = ConversationPromptSettings.fromExtras(extras);
+        // 简星 v1.6.0：编辑重发同样走本地设定整理 + 本轮新增设定必须遵守。
+        final mergedRaw = BracketInstructionParser.mergeUserSetting(
+          settings.userSetting,
+          bracketParsed.userSetting,
+        );
+        final mergedSetting =
+            ConversationPromptSettings.normalizeUserSettingLocal(mergedRaw);
+        if (mergedSetting.isNotEmpty) {
+          next[ConversationPromptSettings.userSettingKey] = mergedSetting;
+        }
+        next.remove(ConversationPromptSettings.settingRewritePendingKey);
+        next.remove(ConversationPromptSettings.activeSettingKey);
+        final cleanActive = ConversationPromptSettings.cleanEmotionalSetting(
+          bracketParsed.userSetting,
+        );
+        if (cleanActive.isNotEmpty) {
+          next[ConversationPromptSettings.activeSettingKey] = cleanActive;
+        }
         final mergedHistory = MessageGenerationService.mergeBracketHistory(
           settings.bracketInstruction,
           bracketParsed.instruction,
