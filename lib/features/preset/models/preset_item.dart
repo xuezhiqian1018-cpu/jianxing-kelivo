@@ -172,6 +172,13 @@ class PresetItem {
             .map((p) => PresetPrompt.fromJson(Map<String, dynamic>.from(p)))
             .toList()
         : <PresetPrompt>[];
+    final rawJson = (j['rawJson'] ?? '').toString();
+    // 简星：旧版导入把藏在 marker 里的「文风 / 思维链」正文当空标题丢了。
+    // 读取时从原文补回来；按 identifier 去重，用户已经缝好的条目一律不动。
+    final knownIds = prompts.map((p) => p.identifier).toSet();
+    for (final special in specialBlocksFromRaw(rawJson)) {
+      if (knownIds.add(special.identifier)) prompts.add(special);
+    }
     return PresetItem(
       id: (j['id'] ?? '').toString(),
       name: (j['name'] ?? '未命名预设').toString(),
@@ -184,8 +191,44 @@ class PresetItem {
       presencePenalty: _num(j['presencePenalty'] ?? j['presence_penalty']),
       maxTokens: _int(j['maxTokens'] ?? j['openai_max_tokens'] ?? j['max_tokens']),
       maxContext: _int(j['maxContext'] ?? j['openai_max_context']),
-      rawJson: (j['rawJson'] ?? '').toString(),
+      rawJson: rawJson,
     );
+  }
+
+  /// 简星：小手机预设里有些板块 type=marker、content 为空，
+  /// 真正的正文藏在 proseCustom / thinkingCustom 字段里（文风、思维链）。
+  /// 它们是有效指令，不能当空分隔标题丢掉。从原始 JSON 里提取成正常条目。
+  static List<PresetPrompt> specialBlocksFromRaw(String rawJson) {
+    final out = <PresetPrompt>[];
+    if (rawJson.trim().isEmpty) return out;
+    try {
+      final decoded = jsonDecode(rawJson);
+      final candidates = decoded is List ? decoded : <dynamic>[decoded];
+      for (final c in candidates) {
+        if (c is! Map) continue;
+        final rawBlocks = c['blocks'];
+        if (rawBlocks is! List) continue;
+        for (final p in rawBlocks) {
+          if (p is! Map) continue;
+          final pm = Map<String, dynamic>.from(p);
+          final prose = (pm['proseCustom'] ?? '').toString();
+          final thinking = (pm['thinkingCustom'] ?? '').toString();
+          final isProse = prose.trim().isNotEmpty;
+          final isThinking = thinking.trim().isNotEmpty;
+          if (!isProse && !isThinking) continue;
+          final role = (pm['role'] ?? 'system').toString();
+          out.add(PresetPrompt(
+            identifier: isProse ? 'jianxing_prose_style' : 'jianxing_thinking_plan',
+            name: isProse ? '文风设定' : '思维链规划',
+            content: isProse ? prose : thinking,
+            role: role,
+            enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
+            systemPrompt: role == 'system',
+          ));
+        }
+      }
+    } catch (_) {}
+    return out;
   }
 
   static double? _num(dynamic v) {
@@ -223,15 +266,35 @@ class PresetItem {
           final pm = Map<String, dynamic>.from(p);
           final identifier = (pm['id'] ?? pm['key'] ?? 'block_${fallback++}').toString();
           final text = (pm['content'] ?? '').toString();
-          // marker 为分组分隔标题，没有正文，不进指令。
+          final role = (pm['role'] ?? 'system').toString();
+          // marker 为分组分隔标题，本身没有正文；但小手机把「文风/思维链」
+          // 的正文藏在 proseCustom / thinkingCustom 字段里，不能当空标题丢掉。
+          final prose = (pm['proseCustom'] ?? '').toString();
+          final thinking = (pm['thinkingCustom'] ?? '').toString();
+          final specialText = prose.trim().isNotEmpty
+              ? prose
+              : (thinking.trim().isNotEmpty ? thinking : '');
+          if (specialText.isNotEmpty) {
+            prompts.add(PresetPrompt(
+              identifier: prose.trim().isNotEmpty
+                  ? 'jianxing_prose_style'
+                  : 'jianxing_thinking_plan',
+              name: prose.trim().isNotEmpty ? '文风设定' : '思维链规划',
+              content: specialText,
+              role: role,
+              enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
+              systemPrompt: role == 'system',
+            ));
+            continue;
+          }
           if (pm['type'] == 'marker' || text.trim().isEmpty) continue;
           prompts.add(PresetPrompt(
             identifier: identifier,
             name: (pm['name'] ?? identifier).toString(),
             content: text,
-            role: (pm['role'] ?? 'system').toString(),
+            role: role,
             enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
-            systemPrompt: (pm['role'] ?? 'system').toString() == 'system',
+            systemPrompt: role == 'system',
           ));
         }
       }
