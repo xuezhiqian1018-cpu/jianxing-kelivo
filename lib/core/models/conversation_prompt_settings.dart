@@ -42,6 +42,13 @@ class ConversationPromptSettings {
   /// 用类 XML 标记，模型输出准确率最高；正文几乎不可能误触发。
   static const settingRewriteBegin = '<<JXCFG>>';
   static const settingRewriteEnd = '<</JXCFG>>';
+  /// 简星 v1.5.2：窗口记忆上次刷新时的消息数水位，用于每6轮捎带刷新。
+  static const windowMemoryLastCountKey = 'jianxing.windowMemoryLastCount';
+  /// 简星 v1.5.2：本轮需要捎带「窗口记忆概要」的一次性标志。
+  static const windowMemoryPendingKey = 'jianxing.windowMemoryPending';
+  /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
+  static const windowMemoryBegin = '<<JXMEM>>';
+  static const windowMemoryEnd = '<</JXMEM>>';
 
   final String systemPrompt;
   /// 预设的 system 正文，独立于用户自己填的「指令」。
@@ -201,40 +208,50 @@ class ConversationPromptSettings {
     }).join('\n');
   }
 
-  /// 简星 v1.5.1：从模型原始正文里提取被隐藏标记包住的"整理后完整设定"。
-  /// 标记缺失、未闭合、内容为空都返回 null，调用方据此保护原设定不写回。
-  static String? extractSettingRewrite(String raw) {
-    final start = raw.indexOf(settingRewriteBegin);
+  /// 从原始正文里提取被一对隐藏标记包住的内容。缺失/未闭合/空都返回 null。
+  static String? _extractBetween(String raw, String begin, String end) {
+    final start = raw.indexOf(begin);
     if (start < 0) return null;
-    final bodyStart = start + settingRewriteBegin.length;
-    final end = raw.indexOf(settingRewriteEnd, bodyStart);
-    if (end < 0) return null;
-    final payload = raw.substring(bodyStart, end).trim();
+    final bodyStart = start + begin.length;
+    final close = raw.indexOf(end, bodyStart);
+    if (close < 0) return null;
+    final payload = raw.substring(bodyStart, close).trim();
     if (payload.isEmpty) return null;
     return payload;
   }
 
-  /// 简星 v1.5.1：把隐藏标记及其中的设定档案从"给用户看的正文"里剥掉。
-  /// 流式过程中标记可能只到达一半：开始标记出现但还没闭合时，
-  /// 隐藏从开始标记到末尾的全部内容，绝不让整理过程在界面上闪现。
-  static String stripSettingRewrite(String text) {
-    final start = text.indexOf(settingRewriteBegin);
+  /// 简星 v1.5.1：提取"整理后完整设定"。
+  static String? extractSettingRewrite(String raw) =>
+      _extractBetween(raw, settingRewriteBegin, settingRewriteEnd);
+
+  /// 简星 v1.5.2：提取"窗口记忆概要"。
+  static String? extractWindowMemory(String raw) =>
+      _extractBetween(raw, windowMemoryBegin, windowMemoryEnd);
+
+  /// 把一对隐藏标记及其内容从"给用户看的正文"里剥掉，支持流式半到达。
+  static String _stripBetween(String text, String begin, String end) {
+    final start = text.indexOf(begin);
     if (start >= 0) {
-      final bodyStart = start + settingRewriteBegin.length;
-      final end = text.indexOf(settingRewriteEnd, bodyStart);
-      if (end < 0) return text.substring(0, start);
-      final tail = text.substring(end + settingRewriteEnd.length);
+      final bodyStart = start + begin.length;
+      final close = text.indexOf(end, bodyStart);
+      if (close < 0) return text.substring(0, start);
+      final tail = text.substring(close + end.length);
       return text.substring(0, start) + tail;
     }
-    // 开始标记尚未完整到达时，藏掉末尾出现的前缀，避免逐字闪出半个标记。
-    // 最小取 2 个字符（<<），单个 < 不处理，避免误伤正常正文结尾。
-    final begin = settingRewriteBegin;
+    // 开始标记尚未完整到达时藏掉末尾前缀，避免逐字闪出半个标记。
     for (var len = begin.length - 1; len >= 2; len--) {
       if (text.length >= len && text.endsWith(begin.substring(0, len))) {
         return text.substring(0, text.length - len);
       }
     }
     return text;
+  }
+
+  /// 简星 v1.5.2：一次性剥掉设定整理 + 窗口记忆两种隐藏标记。
+  static String stripHiddenBlocks(String text) {
+    var out = _stripBetween(text, settingRewriteBegin, settingRewriteEnd);
+    out = _stripBetween(out, windowMemoryBegin, windowMemoryEnd);
+    return out;
   }
 }
 
