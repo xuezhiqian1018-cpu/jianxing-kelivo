@@ -777,6 +777,8 @@ class MemoryPipelineService {
     }
 
     // Smart Add (including degraded) and Distiller failure both advance (§12.8).
+    // 简星 v1.5.1：把这段窗口提炼出的记忆同步写进「窗口记忆」，每窗口独立可见。
+    await _writeWindowMemory(conversationId, extracted.items);
     await _advance(conversationId, windowEnd);
     _windowFailures.remove(failureKey);
     return MemoryOrganizeResult(
@@ -839,6 +841,37 @@ class MemoryPipelineService {
       error: error,
       windowSize: windowSize,
     );
+  }
+
+  /// 简星 v1.5.1：6轮静默压缩成功后，把这段窗口提炼出的记忆写进「窗口记忆」
+  /// （conversation.summary，每窗口独立，设置页可见可改）。
+  /// 不额外发请求：直接用本次 extract 出来的条目内容汇总成概要。
+  /// 累积不覆盖：新概要追加在旧窗口记忆后面，按行去重，绝不丢已有记忆。
+  Future<void> _writeWindowMemory(
+    String conversationId,
+    List<MemoryExtractedItem> items,
+  ) async {
+    final lines = <String>[];
+    for (final item in items) {
+      final text = item.content.trim();
+      if (text.isEmpty) continue;
+      for (final line in text.split('\n')) {
+        final t = line.trim();
+        if (t.isNotEmpty && !lines.contains(t)) lines.add(t);
+      }
+    }
+    if (lines.isEmpty) return;
+    final addition = lines.join('\n');
+    final convo = chatService.getConversation(conversationId);
+    final previous = (convo?.summary ?? '').trim();
+    if (previous.contains(addition)) return;
+    final merged = previous.isEmpty ? addition : '$previous\n$addition';
+    // 用当前消息数作为水位，避免与"5条自动摘要"互相打架。
+    final msgCount = chatService.getMessageCount(conversationId);
+    final count = msgCount >= 0 ? msgCount : 0;
+    try {
+      await chatService.updateConversationSummary(conversationId, merged, count);
+    } catch (_) {}
   }
 
   Future<void> _advance(String conversationId, int order) async {
