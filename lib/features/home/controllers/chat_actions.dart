@@ -1080,8 +1080,13 @@ class ChatActions {
     stream_ctrl.StreamingState state, [
     String? raw,
   ]) {
-    return applyAssistantRegexes(
+    // 简星 v1.5.1：先把「设定整理」的隐藏标记整段剥掉，再走常规正则。
+    // 显示与落库都经过这里，整理档案绝不会出现在用户看到的正文里。
+    final source = ConversationPromptSettings.stripSettingRewrite(
       raw ?? state.fullContentRaw,
+    );
+    return applyAssistantRegexes(
+      source,
       assistant: state.ctx.assistant,
       scope: AssistantRegexScope.assistant,
       target: AssistantRegexTransformTarget.persist,
@@ -3290,6 +3295,40 @@ class ChatActions {
 
     // Replace extremely long inline base64 images with local files to avoid jank
     final processedContent = _transformAssistantContent(state);
+
+    // 简星 v1.5.1：本轮若捎带了「设定档案整理」任务，从模型原始正文（未剥离）
+    // 提取隐藏标记里的整理结果，覆盖写回 userSetting，再清掉一次性 pending 标志。
+    // 保护：标记缺失/未闭合/内容为空/疑似严重缩水时一律不写回，原设定分毫不丢。
+    try {
+      final currentConv = chatService.getConversation(conversationId);
+      final hasPending = currentConv?.extras[
+              ConversationPromptSettings.settingRewritePendingKey] !=
+          null;
+      if (hasPending) {
+        final oldSetting = (currentConv?.extras[
+                    ConversationPromptSettings.userSettingKey] is String
+                ? currentConv!.extras[ConversationPromptSettings.userSettingKey]
+                    as String
+                : '')
+            .trim();
+        final rewritten =
+            ConversationPromptSettings.extractSettingRewrite(state.fullContentRaw);
+        final rewrittenOk = rewritten != null &&
+            rewritten.isNotEmpty &&
+            // 严重缩水保护：整理结果不得短于原设定的 45%，防止模型漏掉原意。
+            (oldSetting.isEmpty ||
+                rewritten.length >= (oldSetting.length * 0.45).round());
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          if (rewrittenOk) {
+            next[ConversationPromptSettings.userSettingKey] = rewritten;
+          }
+          // 无论成功与否都清掉标志，避免下轮重复触发整理。
+          next.remove(ConversationPromptSettings.settingRewritePendingKey);
+          return next;
+        });
+      }
+    } catch (_) {}
 
     // Compute final duration
     final finalDurationMs = state.durationMs;
