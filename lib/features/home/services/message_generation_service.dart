@@ -1030,10 +1030,8 @@ class MessageGenerationService {
         if (mergedHistory.isNotEmpty) {
           next[ConversationPromptSettings.bracketInstructionKey] = mergedHistory;
         }
-        // 2) 本轮生效指令：本轮写了就用本轮的；没写则沿用最近一条，不清空。
-        final effective = bracketParsed.instruction.isNotEmpty
-            ? bracketParsed.instruction
-            : settings.activeInstruction;
+        // 2) 本轮生效指令：只认本轮写的；本轮没写就清空，不沿用上一轮。
+        final effective = bracketParsed.instruction;
         if (effective.isNotEmpty) {
           next[ConversationPromptSettings.activeInstructionKey] = effective;
         } else {
