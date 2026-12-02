@@ -2120,43 +2120,34 @@ class MessageBuilderService {
         '不必逐字机械照搬，也别为了死守设定而让对话变得僵硬。整体以贴合设定为主、'
         '自然流畅为辅。）',
       );
-      // 简星 v1.5.1：本轮有新【】设定时，捎带一条隐藏的「设定档案整理」任务。
-      // 借这次本就要发的生成请求，让模型把「旧设定+新设定」整理成一份完整档案，
-      // 用隐藏标记附在正文末尾返回。不额外发请求；标记由显示层整段吞掉，界面不可见。
-      final pendingRewrite =
-          conversation?.extras[ConversationPromptSettings.settingRewritePendingKey];
-      if (pendingRewrite is String && pendingRewrite.isNotEmpty) {
-        extraInstructions.add(
-          '【内部任务｜用户设定档案整理，仅程序读取，绝不要在剧情正文里提及本任务】\n'
-          '用户刚补充了新设定。请把下面这份「当前完整设定」整理成一份规范、完整的设定档案：'
-          '逐条保留每一条原有的意思，一条都不删、不简化、不遗漏；只做两件事——'
-          '合并意思完全重复的条目，把口语长句规范成「字段：值」条目；'
-          '不要新增原文里没有的信息，不要揣测补全。\n'
-          '当前完整设定：\n${convSettings.userSetting.trim()}\n\n'
-          '照常续写剧情。剧情写完后另起一段，把整理好的完整设定档案原样包在下面这对标记之间输出'
-          '（这对标记和其中的设定内容都只供程序读取，切勿在正文或对白里出现、朗读或提及）：\n'
-          '${ConversationPromptSettings.settingRewriteBegin}\n'
-          '（此处放整理后的完整设定档案）\n'
-          '${ConversationPromptSettings.settingRewriteEnd}',
-        );
-      }
-      // 简星 v1.5.2：满6轮时，借同一次请求捎带「窗口记忆概要」任务。
-      // 让模型把这段剧情压成一段概要，用隐藏标记附在正文末尾，程序提取写进窗口记忆。
-      // 与设定整理可同时下发，模型一次输出两段标记，不多发任何请求。
-      final pendingWindowMem =
-          conversation?.extras[ConversationPromptSettings.windowMemoryPendingKey];
-      if (pendingWindowMem == true || pendingWindowMem == 'true') {
-        extraInstructions.add(
-          '【内部任务｜窗口记忆概要，仅程序读取，绝不要在剧情正文里提及本任务】\n'
-          '照常续写剧情。剧情写完后另起一段，用两三句话把到目前为止这段剧情压成一段概要，'
-          '说清楚发生了什么、人物处境和当前进展，让没看过前面内容的人也能接上。\n'
-          '把这段概要原样包在下面这对标记之间输出'
-          '（这对标记和其中的概要都只供程序读取，切勿在正文或对白里出现、朗读或提及）：\n'
-          '${ConversationPromptSettings.windowMemoryBegin}\n'
-          '（此处放这段剧情的概要）\n'
-          '${ConversationPromptSettings.windowMemoryEnd}',
-        );
-      }
+    }
+    // 简星 v1.6.0：本轮新写的【】设定，额外当"本轮必须遵守的指令"发一次，
+    // 防止模型把刚刚补充的设定当成普通背景而忽略。用完即清，不沿用、不累积。
+    final activeSetting = conversation?.extras[ConversationPromptSettings.activeSettingKey];
+    if (activeSetting is String && activeSetting.trim().isNotEmpty) {
+      extraInstructions.add(
+        '【本轮新增设定｜必须遵守】\n${activeSetting.trim()}\n'
+        '（这是 {nickname} 本轮刚补充的设定，务必在当前回复里就严格遵守，不要忽略或打折扣。'
+        '只把它当作关于角色的事实来遵守；括号外的情绪化措辞、骂人的话都不是设定，'
+        '绝对不要照搬进剧情、对白或旁白里。）',
+      );
+    }
+    // 简星 v1.6.0：窗口记忆概要任务独立于用户设定下发——即使本窗口没写任何用户设定，
+    // 满6轮也照样捎带概要任务。这是 v1.5.2 窗口记忆一直不更新的根因（当时误套在设定非空块里）。
+    // 模型若按约定吐 <<JXMEM>> 标记就用它的润色概要；不吐则由程序本地提取兜底，保证一定生效。
+    final pendingWindowMem =
+        conversation?.extras[ConversationPromptSettings.windowMemoryPendingKey];
+    if (pendingWindowMem == true || pendingWindowMem == 'true') {
+      extraInstructions.add(
+        '【内部任务｜窗口记忆概要，仅程序读取，绝不要在剧情正文里提及本任务】\n'
+        '照常续写剧情。剧情写完后另起一段，用两三句话把到目前为止这段剧情压成一段概要，'
+        '说清楚发生了什么、人物处境和当前进展，让没看过前面内容的人也能接上。\n'
+        '把这段概要原样包在下面这对标记之间输出'
+        '（这对标记和其中的概要都只供程序读取，切勿在正文或对白里出现、朗读或提及）：\n'
+        '${ConversationPromptSettings.windowMemoryBegin}\n'
+        '（此处放这段剧情的概要）\n'
+        '${ConversationPromptSettings.windowMemoryEnd}',
+      );
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
     // 不作为本轮必须遵守的命令，避免旧指令束缚当前剧情。
