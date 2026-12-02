@@ -2092,6 +2092,7 @@ class MessageBuilderService {
     String modelId, {
     Conversation? conversation,
     DateTime? promptTime,
+    String? formattingGuide,
   }) {
     final convSettings = ConversationPromptSettings.fromExtras(
       conversation?.extras ?? const {},
@@ -2112,6 +2113,10 @@ class MessageBuilderService {
     }
     if (convSettings.bracketInstruction.trim().isNotEmpty) {
       extraInstructions.add('【本轮指令】\n${convSettings.bracketInstruction.trim()}');
+    }
+    // 简星：排版引导（用户在设置页可编辑），教模型按格式输出对话/拟声/旁白。
+    if (formattingGuide != null && formattingGuide.trim().isNotEmpty) {
+      extraInstructions.add(formattingGuide.trim());
     }
     if (extraInstructions.isNotEmpty) {
       final addition = extraInstructions.join('\n\n');
