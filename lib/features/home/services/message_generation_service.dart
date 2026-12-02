@@ -1004,8 +1004,8 @@ class MessageGenerationService {
     required String providerKey,
   }) async {
     // 简星：第一条消息（开场设定）整段原样发，不抠括号；之后才走括号解析。
-    final isFirstMessage =
-        (await chatService.resolveMessageCount(conversationId)) <= 0;
+    final msgCountBefore = await chatService.resolveMessageCount(conversationId);
+    final isFirstMessage = msgCountBefore <= 0;
     final bracketParsed = BracketInstructionParser.parse(
       input.text.trim(),
       enabled: !isFirstMessage,
@@ -1021,12 +1021,23 @@ class MessageGenerationService {
         if (mergedSetting.isNotEmpty) {
           next[ConversationPromptSettings.userSettingKey] = mergedSetting;
         }
-        // 简星 v1.5.1：每轮先重置一次性标志，再按本轮是否有新【】设定决定是否写入。
-        // 这样即使上一轮生成失败残留标志，也不会误触发整理。
+        // 简星 v1.5.2：每轮先重置一次性标志。触发条件有二：
+        // ① 本轮有新【】设定 → 立刻整理设定档案；
+        // ② 距上次窗口记忆刷新已满6轮 → 捎带刷新窗口记忆（不额外发请求）。
+        // 这样即使上一轮生成失败残留标志，也不会误触发。
         next.remove(ConversationPromptSettings.settingRewritePendingKey);
+        next.remove(ConversationPromptSettings.windowMemoryPendingKey);
         if (bracketParsed.userSetting.isNotEmpty) {
           next[ConversationPromptSettings.settingRewritePendingKey] =
               bracketParsed.userSetting;
+        }
+        final lastMemRaw =
+            extras[ConversationPromptSettings.windowMemoryLastCountKey];
+        final lastMemCount = lastMemRaw is int
+            ? lastMemRaw
+            : (lastMemRaw is String ? int.tryParse(lastMemRaw) ?? 0 : 0);
+        if (msgCountBefore - lastMemCount >= 6) {
+          next[ConversationPromptSettings.windowMemoryPendingKey] = true;
         }
         // 简星：括号指令分成两份。
         // 1) 历史累积：把本轮指令按行去重append，只用于让模型看到用户提过什么。
