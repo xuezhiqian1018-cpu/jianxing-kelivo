@@ -2109,6 +2109,34 @@ class MessageBuilderService {
     );
   }
 
+  /// 简星 v1.17.5：从本窗口预设快照里读出已启用的 system 条目名与各自长度，
+  /// 只供 Token 面板逐条显示用；不参与、不改动发给模型的正文。
+  List<Map<String, dynamic>> _presetEntryBreakdown(Conversation? conversation) {
+    final raw = conversation?.extras[ConversationPromptSettings.presetJsonKey];
+    if (raw is! String || raw.isEmpty) return const <Map<String, dynamic>>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return const <Map<String, dynamic>>[];
+      final prompts = decoded['prompts'];
+      if (prompts is! List) return const <Map<String, dynamic>>[];
+      final out = <Map<String, dynamic>>[];
+      for (final p in prompts) {
+        if (p is! Map) continue;
+        final role = (p['role'] ?? 'system').toString();
+        if (role != 'system') continue;
+        final enabled = p['enabled'] ?? true;
+        if (enabled == false || enabled == 'false') continue;
+        final content = (p['content'] ?? '').toString().trim();
+        if (content.isEmpty) continue;
+        final name = (p['name'] ?? p['identifier'] ?? '预设条目').toString();
+        out.add(<String, dynamic>{'name': name, 'length': content.length});
+      }
+      return out;
+    } catch (_) {
+      return const <Map<String, dynamic>>[];
+    }
+  }
+
   /// Inject system prompt into apiMessages.
   void injectSystemPrompt(
     List<Map<String, dynamic>> apiMessages,
@@ -2252,7 +2280,13 @@ class MessageBuilderService {
         sysMessage,
         source: ContextSource.systemPrompt,
         length: sys.length - jailbreakPrompt.length - 1,
-        meta: {'jxKind': 'preset'},
+        meta: {
+          'jxKind': 'preset',
+          // 简星 v1.17.5：带上预设各条目的名字与长度，Token 面板按条目逐条显示，
+          // 对齐参考图「预设·自定义板块」展开后一条条列名字的样式。
+          // 这里只读 JSON 取名字，不改动发给模型的正文一个字符。
+          'jxEntries': _presetEntryBreakdown(conversation),
+        },
       );
       apiMessages.insert(0, sysMessage);
     }
@@ -2746,11 +2780,23 @@ class MessageBuilderService {
                   'role': 'user',
                   'content': wrapSystemTag(merged),
                 };
+          // 简星 v1.17.5：带上每条世界书的书名与长度，Token 面板按条目逐条显示，
+          // 对齐参考图「触发世界书」展开后「▶书名·N条」的样式。正文不改动。
+          final entries = <Map<String, dynamic>>[
+            for (final e in group)
+              <String, dynamic>{
+                'name': e.name,
+                'length': e.content.trim().length,
+              },
+          ];
           ContextSegmentTags.replaceWithSingle(
             message,
             source: ContextSource.worldBook,
             length: (message['content'] ?? '').toString().length,
-            meta: {'position': position.toJson()},
+            meta: {
+              'position': position.toJson(),
+              'jxEntries': entries,
+            },
           );
           result.add(message);
         }
@@ -2772,21 +2818,28 @@ class MessageBuilderService {
         byPosition.putIfAbsent(t.position, () => <WorldBookEntry>[]).add(t);
       }
 
+      final beforeEntries =
+          byPosition[WorldBookInjectionPosition.beforeSystemPrompt] ??
+          const <WorldBookEntry>[];
       _mergeWorldBookSystemPrompt(
         apiMessages,
-        joinContents(
-          byPosition[WorldBookInjectionPosition.beforeSystemPrompt] ?? const [],
-        ),
+        joinContents(beforeEntries),
         position: WorldBookInjectionPosition.beforeSystemPrompt,
+        entries: beforeEntries,
       );
-      final afterContent = joinContents(
-        byPosition[WorldBookInjectionPosition.afterSystemPrompt] ?? const [],
-      );
+      final afterEntries =
+          byPosition[WorldBookInjectionPosition.afterSystemPrompt] ??
+          const <WorldBookEntry>[];
+      final afterContent = joinContents(afterEntries);
       if (afterContent.isNotEmpty) {
         if (deferAfterSystemPrompt != null) {
           deferAfterSystemPrompt(afterContent);
         } else {
-          appendWorldBookAfterPrompt(apiMessages, afterContent);
+          appendWorldBookAfterPrompt(
+            apiMessages,
+            afterContent,
+            entries: afterEntries,
+          );
         }
       }
 
@@ -2869,12 +2922,14 @@ class MessageBuilderService {
     List<Map<String, dynamic>> apiMessages,
     String content, {
     bool afterNewSection = false,
+    List<WorldBookEntry> entries = const <WorldBookEntry>[],
   }) {
     _mergeWorldBookSystemPrompt(
       apiMessages,
       content,
       position: WorldBookInjectionPosition.afterSystemPrompt,
       separator: afterNewSection ? '\n\n' : '\n',
+      entries: entries,
     );
   }
 
@@ -2883,9 +2938,20 @@ class MessageBuilderService {
     String content, {
     required WorldBookInjectionPosition position,
     String separator = '\n',
+    List<WorldBookEntry> entries = const <WorldBookEntry>[],
   }) {
     if (content.isEmpty) return;
-    final meta = {'position': position.toJson()};
+    final meta = <String, dynamic>{
+      'position': position.toJson(),
+      if (entries.isNotEmpty)
+        'jxEntries': <Map<String, dynamic>>[
+          for (final e in entries)
+            <String, dynamic>{
+              'name': e.name,
+              'length': e.content.trim().length,
+            },
+        ],
+    };
     final index = apiMessages.indexWhere(
       (message) => message['role'] == 'system',
     );
