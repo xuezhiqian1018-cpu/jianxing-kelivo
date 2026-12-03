@@ -3341,30 +3341,43 @@ class ChatActions {
         return next;
       });
       if (hasWindowMemPending) {
-        // 模型守约吐了标记 → 用它的润色概要；没吐 → 本地兜底提取。
-        var windowMem = ConversationPromptSettings.extractWindowMemory(
-          state.fullContentRaw,
-        );
-        if (windowMem == null || windowMem.isEmpty) {
-          final buf = StringBuffer();
-          // 本轮正文放最前，保证概要优先反映最新剧情（截断时先保留它）。
-          final currentVisible = ConversationPromptSettings.stripHiddenBlocks(
-            state.fullContentRaw,
+        // v1.10.1：窗口记忆只写「已确认保留的稳定内容」。
+        // 先把历史折叠成当前选中版本（剔除重roll丢弃的版本）。
+        final recentRaw = chatService.getRecentMessages(conversationId);
+        final recent = messageGenerationService.messageBuilderService
+            .collapseVersions(recentRaw, _versionSelections);
+        // 当前这条 assistant 是刚生成的，用户随时可能重roll掉——不能进窗口记忆。
+        // 取倒数第二条 assistant 及其之前的稳定历史作为素材来源。
+        final stableRecent = recent.isNotEmpty &&
+                recent.last.role == 'assistant'
+            ? recent.sublist(0, recent.length - 1)
+            : recent;
+
+        // v1.10.1：模型吐在「当前这条未确认回复」里的 JXMEM 一律忽略。
+        // 等用户接受后它进入历史、下一轮压缩时才会被当作稳定素材读取。
+        // 所以这里不再从 state.fullContentRaw 提取，统一走稳定历史兜底。
+        final buf = StringBuffer();
+        // 从稳定历史里取尾部最新的几条，倒序向前，最多 4 条。
+        var added = 0;
+        for (final m in stableRecent.reversed) {
+          if (added >= 4) break;
+          if (m.role != 'user' && m.role != 'assistant') continue;
+          final visible = ConversationPromptSettings.stripHiddenBlocks(
+            m.content,
           ).trim();
-          if (currentVisible.isNotEmpty) buf.writeln(currentVisible);
-          // 再补最近的几条历史，取尾部最新消息，倒序向前，最多补 4 条。
-          final recent = chatService.getRecentMessages(conversationId);
-          var added = 0;
-          for (final m in recent.reversed) {
-            if (added >= 4) break;
-            if (m.role != 'user' && m.role != 'assistant') continue;
-            final visible = ConversationPromptSettings.stripHiddenBlocks(
-              m.content,
-            ).trim();
-            if (visible.isEmpty) continue;
-            buf.writeln(visible);
-            added++;
+          if (visible.isEmpty) continue;
+          // 带 JXMEM 标记的历史消息是上一版档案本身，已被 currentConv.summary
+          // 作为累积基线传入，这里跳过，避免档案套档案、重复膨胀。
+          if (ConversationPromptSettings.extractWindowMemory(visible) != null) {
+            continue;
           }
+          buf.writeln(visible);
+          added++;
+        }
+        // 本轮正文不再写进窗口记忆——它还没被用户确认，可能马上被重roll。
+        String? windowMem;
+        {
+
           // v1.7.0：把上一版档案一起传进去，本地兜底也走"旧档案+新素材"累积，
           // 绝不把之前攒下的人物关系清空。
           windowMem = ConversationPromptSettings.localWindowSummary(
