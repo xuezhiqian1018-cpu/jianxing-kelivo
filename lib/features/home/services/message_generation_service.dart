@@ -214,7 +214,14 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
   };
   final buckets = <String, Map<String, dynamic>>{};
   int estimate(String text) => (text.length / 3.2).round(); // 中文约 3.2 字/token
-  void add(String key, String role, String text, int tokens, {String? childLabel}) {
+  void add(
+    String key,
+    String role,
+    String text,
+    int tokens, {
+    String? childLabel,
+    List<dynamic>? entries,
+  }) {
     if (text.trim().isEmpty) return;
     final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
       'source': key,
@@ -226,10 +233,47 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     });
     bucket['tokens'] = (bucket['tokens'] as int) + tokens;
     (bucket['texts'] as List<String>).add(text);
+    final children = bucket['children'] as List<Map<String, dynamic>>;
+
+    // 简星 v1.17.5：预设/世界书在注入时带上了每条的名字与长度，
+    // 这里按条目名逐条生成子项，同名合并并显示条数，token 按长度比例分配。
+    // 对齐参考图：预设逐条列名字；世界书「▶书名·N条」。
+    if (entries != null && entries.isNotEmpty) {
+      final grouped = <String, ({int length, int count})>{};
+      var totalLength = 0;
+      for (final raw in entries) {
+        if (raw is! Map) continue;
+        final name = (raw['name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+        final length = (raw['length'] as num?)?.toInt() ?? 0;
+        final prev = grouped[name];
+        grouped[name] = (length: (prev?.length ?? 0) + length, count: (prev?.count ?? 0) + 1);
+        totalLength += length;
+      }
+      if (grouped.isNotEmpty) {
+        for (final entry in grouped.entries) {
+          final share = totalLength > 0
+              ? (tokens * entry.value.length / totalLength).round()
+              : 0;
+          final suffix = key == 'worldBook'
+              ? '·${entry.value.count}条'
+              : '';
+          final name = '${entry.key}$suffix';
+          final short = name.length > 30 ? '${name.substring(0, 30)}…' : name;
+          children.add(<String, dynamic>{
+            'label': short,
+            'role': role,
+            'tokens': share < 1 ? 1 : share,
+          });
+        }
+        return;
+      }
+    }
+
     // 子项：参考面板展开后每行带 role 徽章 + 名称 + token 数。
     final label = (childLabel ?? text.trim().split('\n').first).replaceAll('\n', ' ');
     final short = label.length > 24 ? '${label.substring(0, 24)}…' : label;
-    (bucket['children'] as List<Map<String, dynamic>>).add(<String, dynamic>{
+    children.add(<String, dynamic>{
       'label': short,
       'role': role,
       'tokens': tokens,
@@ -248,8 +292,14 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
           ? jxKind
           : seg.source.wireName;
       final key = group[fineKey] ?? fineKey;
-      add(key, role, seg.text, seg.tokens,
-          childLabel: childLabels[fineKey] ?? fineKey);
+      add(
+        key,
+        role,
+        seg.text,
+        seg.tokens,
+        childLabel: childLabels[fineKey] ?? fineKey,
+        entries: meta == null ? null : meta['jxEntries'] as List<dynamic>?,
+      );
     }
   }
   final items = buckets.values.toList()
