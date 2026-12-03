@@ -1029,6 +1029,10 @@ class MessageGenerationService {
         model: modelId,
       );
     }
+    // 简星 v1.17：分类快照必须在剥掉内部标签之前生成。
+    // 旧实现先 stripInternalRevisionIds(_kelivo_ctx_segments)，
+    // 导致世界书/预设/指令全被 role 推断塞进「系统提示词」，面板只剩两项。
+    final breakdownJson = buildContextBreakdownJson(apiMessages);
     messageBuilderService.stripInternalRevisionIds(apiMessages);
 
     final onToolCall = toolDefs.isNotEmpty
@@ -1044,8 +1048,6 @@ class MessageGenerationService {
         : null;
 
     final currentImageIds = imageContext?.currentGenerationReferenceIds;
-    // 简星 v1.8.0：在消息定型后归因一份分类快照，随本轮消息落库供 Token 面板读取。
-    final breakdownJson = buildContextBreakdownJson(apiMessages);
     return PreparedGeneration(
       apiMessages: apiMessages,
       breakdownJson: breakdownJson,
