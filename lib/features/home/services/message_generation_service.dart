@@ -178,6 +178,7 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     'worldBook': 'worldBook',
     'userSetting': 'userSetting',
     'windowMemory': 'windowMemory',
+    'windowMemoryTask': 'instruction',
     'activeSetting': 'instruction',
     'historyInstruction': 'instruction',
     'activeInstruction': 'instruction',
@@ -191,6 +192,14 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
   };
   // 展开后子项的中文名：破甲词/排版代码/执行规则落在「系统提示词」下。
   const childLabels = <String, String>{
+    'systemPrompt': '系统提示词正文',
+    'memoryRules': '记忆规则',
+    'searchPrompt': '搜索提示词',
+    'instructionInjection': '指令注入',
+    'memorySnapshot': '记忆快照',
+    'windowMemoryTask': '窗口记忆任务',
+    'toolCall': '工具调用',
+    'toolResult': '工具结果',
     'jailbreak': '破甲词',
     'formattingGuide': '排版代码',
     'execRule': '执行规则',
