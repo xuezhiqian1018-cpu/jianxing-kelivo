@@ -398,6 +398,63 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
                   ),
               ],
             ),
+            // v1.17：按示范截图展开逐条子项——role 徽章 + 名称 + token 数。
+            // 破甲词/排版代码只出现在「系统提示词」这一类的子项里。
+            if (item.children.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final child in item.children) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Row(
+                    children: [
+                      if (child.role.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.surface.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            child.role,
+                            style: TextStyle(fontSize: 10, color: color),
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          child.label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: cs.onSurface.withValues(alpha: 0.82),
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _fmt(child.tokens),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+              ],
+              const SizedBox(height: 4),
+            ],
             const SizedBox(height: 8),
             Text(
               preview.length > 200 ? '${preview.substring(0, 200)}…' : preview,
