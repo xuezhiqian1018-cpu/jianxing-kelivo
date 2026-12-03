@@ -1088,11 +1088,9 @@ Stream<StreamChunk> sendGoogleStream(
 
   // Accumulate built-in search citations across stream rounds
   final List<Map<String, dynamic>> builtinCitations = <Map<String, dynamic>>[];
-  int malformedResponseRetryCount = 0;
   var streamRound = 0;
   var lastRoundCalls = <GoogleFunctionCall>[];
   var lastRoundModelParts = <dynamic>[];
-  var retryMalformed = false;
 
   yield* runProviderToolRounds(
     retryRound: retryRound,
@@ -1101,7 +1099,6 @@ Stream<StreamChunk> sendGoogleStream(
       totalTokens = 0;
       lastRoundCalls = [];
       lastRoundModelParts = [];
-      retryMalformed = false;
       final gen = <String, dynamic>{
         if (temperature != null) 'temperature': temperature,
         if (topP != null) 'topP': topP,
@@ -1295,25 +1292,15 @@ Stream<StreamChunk> sendGoogleStream(
       final responseImageThoughtSigs = decoder.imageThoughtSigs;
 
       if (retryMalformedResponse) {
-        // 简星 v1.18.0：正文/思考已经写出来后绝不重试。
+        // 简星 v1.18.1：彻底拆掉 Gemini 内部的 MALFORMED 自动重发。
         // 上游偶发会在正文写一半时回一个 MALFORMED_RESPONSE 结束帧；
-        // v1.17.4 让这种帧能被读到，于是这里触发重发——新请求从头输出
-        // 思考链、旧的正文被顶掉，用户看到"正文突然变思考链、正文全没了"，
-        // 还白花一次 Gemini 费用。已有内容就当作正常收尾，保住已写正文。
-        // 只有"一个字都没出"时才重试，保住原本的瞬态故障恢复能力。
-        if (!decoder.hasProducedContent && malformedResponseRetryCount == 0) {
-          malformedResponseRetryCount++;
-          retryMalformed = true;
-          return;
-        }
-        if (decoder.hasProducedContent) {
-          // 已有正文，吞掉这个失败标记，正常结束本轮。
-          finishReason = null;
-        } else {
-          throw const HttpException(
-            'Gemini response generation failed (MALFORMED_RESPONSE)',
-          );
-        }
+        // 这里原本会让 provider 自己再发一条完整请求（不看用户的"自动重试"
+        // 开关），新请求从头输出思考链、旧的正文被顶掉，用户看到
+        // "正文突然变思考链、正文全没了"，还白花一次 Gemini 费用。
+        // v1.18.0 只做到了"有正文就不重发"，空回复仍会重发一次；
+        // 现在无论有没有内容都绝不重发，一律按正常收尾，从根上取消这次
+        // 多余请求。上游真出问题时宁可这轮停住报错，也不静默多扣一次钱。
+        finishReason = null;
       }
 
       // Flush any buffered inline image that never became Image* events.
@@ -1353,7 +1340,6 @@ Stream<StreamChunk> sendGoogleStream(
         return;
       }
 
-      malformedResponseRetryCount = 0;
       lastRoundCalls = calls;
       lastRoundModelParts = decoder.roundModelParts;
     },
@@ -1361,11 +1347,13 @@ Stream<StreamChunk> sendGoogleStream(
       for (final c in lastRoundCalls)
         emitToolCall(id: c.id, name: c.name, arguments: c.args),
     ],
-    continueWithoutCalls: () => retryMalformed,
+    // 简星 v1.18.1：不再因 MALFORMED 让 runProviderToolRounds 多转一轮。
+    // 这条回调原本是 Gemini 内部重发的真正出口，现在恒为 false；
+    // 只有模型真的返回 functionCall（takeCalls 非空）才会进入下一轮工具调用。
+    continueWithoutCalls: () => false,
     executeAfterRound: false,
     onToolCall: onToolCall,
     append: (executed) async {
-      if (retryMalformed) return;
       convo.add({'role': 'model', 'parts': lastRoundModelParts});
       final responseParts = <Map<String, dynamic>>[];
       for (final call in lastRoundCalls) {
