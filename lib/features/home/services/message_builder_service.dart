@@ -2221,21 +2221,12 @@ class MessageBuilderService {
     // 这些「真正要模型遵守的命令」改压到聊天历史之后（吃近因效应、权重最高），
     // 与酒馆 PHI（post-history instructions）一致。换任何预设都通用。
     if (extraInstructions.isNotEmpty) {
-      // v1.10：后置指令块前加一条硬约束——这些是「给模型的规则」，不是剧情素材，
-      // 不许原样复述进 <thinking> 思考链，也不许当成要分析的问题。
-      // 解决截图现象：模型把「本轮生效指令核对」整段塞进思考链后直接收尾、正文和格式全丢。
-      const execRule = '【执行规则｜最高优先级，先读这条】\n'
-          '下面这几段是写给你看的创作规则与设定，不是剧情内容、也不是要你分析或回答的问题。'
-          '严格遵守它们即可：不要把它们复述、摘录、改写进 <thinking> 或任何思考链，'
-          '不要在思考链里逐条核对或讨论这些规则。思考链只用来想当前这一幕怎么写，'
-          '一两句话带过即可。规则不是让你停下来汇报，直接把它们落实到接下来的剧情正文里，'
-          '正文必须按排版要求写完、写全，不能只输出思考链就结束。';
-      final allInstructions = <String>[execRule, ...extraInstructions];
-      final allKinds = <String>['execRule', ...extraKinds];
+      // 后置指令块：用户设定 / 本轮指令 / 排版引导等，原样注入，
+      // 不夹带任何额外的执行规则，思考链格式完全交给预设和上一轮决定。
       _appendPostHistoryInstructions(
         apiMessages,
-        allInstructions.join('\n\n'),
-        kinds: allKinds,
+        extraInstructions.join('\n\n'),
+        kinds: extraKinds,
       );
     }
     if (assistant != null && prompt.trim().isNotEmpty) {
