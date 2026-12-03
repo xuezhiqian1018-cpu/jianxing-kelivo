@@ -145,6 +145,7 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
   // 分类名沿用简星自己的叫法，不照搬糯叽机专名，避免改名字。
   // 表情包/永久记忆/episode/SOUL 这些简星没有，坚决不编造。
   const labels = <String, String>{
+    'systemPrompt': '系统提示词',
     'preset': '预设正文',
     'worldBook': '世界书',
     'instruction': '指令',
@@ -155,19 +156,24 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     'toolResult': '工具结果',
   };
   const order = <String, int>{
-    'preset': 0,
-    'worldBook': 1,
-    'instruction': 2,
-    'userSetting': 3,
-    'windowMemory': 4,
-    'chatHistory': 5,
-    'toolCall': 6,
-    'toolResult': 7,
+    'systemPrompt': 0,
+    'preset': 1,
+    'worldBook': 2,
+    'instruction': 3,
+    'userSetting': 4,
+    'windowMemory': 5,
+    'chatHistory': 6,
+    'toolCall': 7,
+    'toolResult': 8,
   };
   // 把细分来源合并成参考面板的几个大类。
-  // 破甲词/排版引导/执行规则属隐藏指令：token 计入总量、内容不显示。
+  // 破甲词/排版代码/执行规则本来就写在系统提示词里，归到「系统提示词」并显示，
+  // 不单列、也不隐藏：它们随系统提示词一起发给模型，token 计入总量、内容可见。
   // 各类本轮设定、指令、窗口记忆任务统一并入「对话设置·指令」。
   const group = <String, String>{
+    'jailbreak': 'systemPrompt',
+    'formattingGuide': 'systemPrompt',
+    'execRule': 'systemPrompt',
     'preset': 'preset',
     'worldBook': 'worldBook',
     'userSetting': 'userSetting',
@@ -175,8 +181,6 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     'activeSetting': 'instruction',
     'historyInstruction': 'instruction',
     'activeInstruction': 'instruction',
-    'formattingGuide': 'instruction',
-    'execRule': 'instruction',
     'instructionInjection': 'instruction',
     'memoryRules': 'instruction',
     'searchPrompt': 'instruction',
@@ -185,10 +189,22 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     'toolCall': 'toolCall',
     'toolResult': 'toolResult',
   };
+  // 展开后子项的中文名：破甲词/排版代码/执行规则落在「系统提示词」下。
+  const childLabels = <String, String>{
+    'jailbreak': '破甲词',
+    'formattingGuide': '排版代码',
+    'execRule': '执行规则',
+    'preset': '预设正文',
+    'worldBook': '世界书',
+    'userSetting': '用户设定',
+    'windowMemory': '窗口记忆',
+    'activeSetting': '本轮设定',
+    'historyInstruction': '历史指令',
+    'activeInstruction': '本轮指令',
+    'chatHistory': '历史对话',
+  };
   final buckets = <String, Map<String, dynamic>>{};
   int estimate(String text) => (text.length / 3.2).round(); // 中文约 3.2 字/token
-  // 破甲词是隐藏的底层指令：token 计入总量，但内容不出现在任何分类里。
-  var hiddenTokens = 0;
   void add(String key, String role, String text, int tokens, {String? childLabel}) {
     if (text.trim().isEmpty) return;
     final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
@@ -219,17 +235,12 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     )) {
       final meta = seg.meta;
       final jxKind = meta == null ? null : meta['jxKind']?.toString();
-      // 破甲词/排版引导/执行规则是隐藏底层指令：token 计入总量、内容不显示。
-      if (jxKind == 'jailbreak' || jxKind == 'formattingGuide' ||
-          jxKind == 'execRule') {
-        hiddenTokens += seg.tokens;
-        continue;
-      }
       final fineKey = (jxKind != null && jxKind.isNotEmpty)
           ? jxKind
           : seg.source.wireName;
       final key = group[fineKey] ?? fineKey;
-      add(key, role, seg.text, seg.tokens, childLabel: fineKey);
+      add(key, role, seg.text, seg.tokens,
+          childLabel: childLabels[fineKey] ?? fineKey);
     }
   }
   final items = buckets.values.toList()
@@ -245,8 +256,7 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     item['children'] = (item['children'] as List<Map<String, dynamic>>)
       ..sort((a, b) => (b['tokens'] as int).compareTo(a['tokens'] as int));
   }
-  final total = items.fold<int>(0, (sum, i) => sum + (i['tokens'] as int)) +
-      hiddenTokens;
+  final total = items.fold<int>(0, (sum, i) => sum + (i['tokens'] as int));
   return jsonEncode(<String, dynamic>{'total': total, 'items': items});
 }
 
