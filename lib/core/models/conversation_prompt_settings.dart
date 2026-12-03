@@ -330,10 +330,12 @@ class ConversationPromptSettings {
     return '$old\n【待整理素材】\n$fresh';
   }
 
-  /// 简星 v1.9.0：清洗被路径B（原版自动摘要）污染的旧窗口记忆。
+  /// 简星 v1.10.3：清洗被路径B（原版自动摘要）污染的旧窗口记忆。
   /// 污染形态：正文原文 + <<JXMEM>> 标记 + 档案 三段混在一起。
-  /// 处理：标记内的档案优先；没有标记时只保留【人物与关系】/【关键事实】
-  /// 这类档案行，丢掉带编号的正文段落，避免正文继续留在窗口记忆里。
+  /// v1.9 的旧实现逐行筛、只留标题行和「-」项目符号，把「沈星回：…」这种
+  /// 不带横线的档案正文全洗掉了，几轮后档案只剩空标题甚至变空。
+  /// v1.10.3 改成：有标记取标记内；无标记则从第一个档案标题起整段保留，
+  /// 只丢标题之前那截正文——档案正文一个字不丢。
   static String cleanWindowMemory(String raw) {
     var s = raw.trim();
     if (s.isEmpty) return '';
@@ -342,21 +344,26 @@ class ConversationPromptSettings {
     if (marked != null && marked.trim().isNotEmpty) {
       return stripHiddenBlocks(marked).trim();
     }
-    // 2) 无标记：去掉任何残留标记，再逐行筛，只留档案结构行。
+    // 2) 无标记：先剥残留标记，再从第一个档案标题起整段保留。
     s = stripHiddenBlocks(s).trim();
-    final keep = <String>[];
-    final archiveHead = RegExp(r'^【(人物与关系|关键事实|待整理素材)】');
-    final bullet = RegExp(r'^\s*[-•]\s+');
-    final numberedBody = RegExp(r'^\s*\d+[\.、]');
-    for (final line in s.split('\n')) {
-      final t = line.trim();
-      if (t.isEmpty) continue;
-      if (numberedBody.hasMatch(t)) continue; // 小说正文编号段，丢掉
-      if (archiveHead.hasMatch(t) || bullet.hasMatch(t)) {
-        keep.add(t);
-      }
+    final archiveHead = RegExp(r'【(人物与关系|关键事实|待整理素材)】');
+    final m = archiveHead.firstMatch(s);
+    if (m != null) {
+      // 丢掉标题之前的正文，保留标题及其后全部档案正文（含 "名字：..." 行）。
+      final archive = s.substring(m.start).trim();
+      // 只有标题、没有任何正文行 = 已被旧版洗空的空壳，视为空，让新素材重建。
+      final bodyLines = archive
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty && !archiveHead.hasMatch(l))
+          .toList();
+      if (bodyLines.isEmpty) return '';
+      return archive;
     }
-    return keep.join('\n');
+    // 3) 完全没有档案结构（可能是纯正文或占位符如 "..."）：
+    //    纯占位符视为空，让新素材重建；其余原样返回，绝不再把已有内容洗空。
+    if (s == '...' || s == '…' || s == '。。。') return '';
+    return s;
   }
 }
 
