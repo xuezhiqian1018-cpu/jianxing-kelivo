@@ -51,6 +51,11 @@ class ConversationPromptSettings {
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
+  /// 简星 v1.9.0：原版自动摘要（喂「过往对话回忆」）独立存的字段，
+  /// 与窗口记忆 conversation.summary 彻底分开，避免整段正文盖掉人物档案。
+  static const recallSummaryExtrasKey = 'jianxing.recallSummary';
+  /// 简星 v1.9.0：自动摘要自己的消息水位，不再共用窗口记忆的水位。
+  static const recallLastCountExtrasKey = 'jianxing.recallLastCount';
 
   final String systemPrompt;
   /// 预设的 system 正文，独立于用户自己填的「指令」。
@@ -313,7 +318,7 @@ class ConversationPromptSettings {
   /// 等后续模型守约吐 <<JXMEM>> 时再正式整理成档案。
   /// oldSummary = 上一版档案；newMaterial = 本轮正文 + 最近几条历史拼成的素材。
   static String localWindowSummary(String oldSummary, String newMaterial) {
-    final old = stripHiddenBlocks(oldSummary).trim();
+    final old = cleanWindowMemory(oldSummary);
     var fresh = stripHiddenBlocks(newMaterial).trim();
     // 新素材去掉 markdown 符号、压平空白，限长避免无限膨胀。
     fresh = fresh.replaceAll(RegExp(r'[\*`~>]'), '');
@@ -323,6 +328,35 @@ class ConversationPromptSettings {
     if (old.isEmpty) return fresh;
     if (fresh.isEmpty) return old;
     return '$old\n【待整理素材】\n$fresh';
+  }
+
+  /// 简星 v1.9.0：清洗被路径B（原版自动摘要）污染的旧窗口记忆。
+  /// 污染形态：正文原文 + <<JXMEM>> 标记 + 档案 三段混在一起。
+  /// 处理：标记内的档案优先；没有标记时只保留【人物与关系】/【关键事实】
+  /// 这类档案行，丢掉带编号的正文段落，避免正文继续留在窗口记忆里。
+  static String cleanWindowMemory(String raw) {
+    var s = raw.trim();
+    if (s.isEmpty) return '';
+    // 1) 有完整标记：只取标记内的档案，正文连同标记一起丢掉。
+    final marked = extractWindowMemory(s);
+    if (marked != null && marked.trim().isNotEmpty) {
+      return stripHiddenBlocks(marked).trim();
+    }
+    // 2) 无标记：去掉任何残留标记，再逐行筛，只留档案结构行。
+    s = stripHiddenBlocks(s).trim();
+    final keep = <String>[];
+    final archiveHead = RegExp(r'^【(人物与关系|关键事实|待整理素材)】');
+    final bullet = RegExp(r'^\s*[-•]\s+');
+    final numberedBody = RegExp(r'^\s*\d+[\.、]');
+    for (final line in s.split('\n')) {
+      final t = line.trim();
+      if (t.isEmpty) continue;
+      if (numberedBody.hasMatch(t)) continue; // 小说正文编号段，丢掉
+      if (archiveHead.hasMatch(t) || bullet.hasMatch(t)) {
+        keep.add(t);
+      }
+    }
+    return keep.join('\n');
   }
 }
 
