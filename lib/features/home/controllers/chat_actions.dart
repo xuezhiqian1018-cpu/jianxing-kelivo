@@ -3327,12 +3327,20 @@ class ChatActions {
     // 简星 v1.6.0：
     // ① 清掉本轮一次性的"本轮新增设定"标志和遗留的旧整理标志。
     //    设定整理已在生成入口由本地确定性完成，不再靠模型吐标记写回。
-    // ② 窗口记忆：满6轮时，优先用模型吐的 <<JXMEM>> 概要；模型没吐则
-    //    程序从近期对话 + 本轮正文本地提取概要兜底，保证一定写入、零花费。
+    // ② 窗口记忆（v1.14 两段式，同时解决「档案退化成...」和「重roll污染」）：
+    //    第一段·触发轮：满6轮模型吐了 <<JXMEM>> 档案后，只把档案暂存为草稿，
+    //      不写进窗口记忆、不推进水位——因为这条回复用户随时可能重roll掉。
+    //    第二段·下一轮：用户又发了一条（说明上一条被保留），才从「已确认的稳定历史」
+    //      里读出那份档案写进窗口记忆并推进水位；若上一条被重roll，草稿对应的
+    //      消息已不在选中版本里、稳定历史读不到，草稿自动作废，档案不受污染。
+    //    全程纯本地读写，零 API 请求、不多扣钱。
     try {
       final currentConv = chatService.getConversation(conversationId);
       final hasWindowMemPending = currentConv?.extras[
               ConversationPromptSettings.windowMemoryPendingKey] !=
+          null;
+      final hasDraft = currentConv?.extras[
+              ConversationPromptSettings.windowMemoryDraftKey] !=
           null;
       await chatService.updateConversationExtras(conversationId, (extras) {
         final next = Map<String, dynamic>.from(extras);
@@ -3340,100 +3348,58 @@ class ChatActions {
         next.remove(ConversationPromptSettings.activeSettingKey);
         return next;
       });
-      if (hasWindowMemPending) {
-        // v1.10.1：窗口记忆只写「已确认保留的稳定内容」。
-        // 先把历史折叠成当前选中版本（剔除重roll丢弃的版本）。
-        final recentRaw = chatService.getRecentMessages(conversationId);
-        final recent = messageGenerationService.messageBuilderService
-            .collapseVersions(recentRaw, _versionSelections);
-        // 当前这条 assistant 是刚生成的，用户随时可能重roll掉——不能进窗口记忆。
-        // 取倒数第二条 assistant 及其之前的稳定历史作为素材来源。
-        final stableRecent = recent.isNotEmpty &&
-                recent.last.role == 'assistant'
-            ? recent.sublist(0, recent.length - 1)
-            : recent;
 
-        // v1.10.1：模型吐在「当前这条未确认回复」里的 JXMEM 一律忽略。
-        // 等用户接受后它进入历史、下一轮压缩时才会被当作稳定素材读取。
-        // 所以这里不再从 state.fullContentRaw 提取，统一走稳定历史兜底。
-        final buf = StringBuffer();
-        // 从稳定历史里取尾部最新的几条，倒序向前，最多 6 条（保证档案有料）。
-        var added = 0;
-        for (final m in stableRecent.reversed) {
-          if (added >= 6) break;
-          if (m.role != 'user' && m.role != 'assistant') continue;
-          final visible = ConversationPromptSettings.stripHiddenBlocks(
-            m.content,
-          ).trim();
-          if (visible.isEmpty) continue;
-          // 带 JXMEM 标记的历史消息是上一版档案本身，已被 currentConv.summary
-          // 作为累积基线传入，这里跳过，避免档案套档案、重复膨胀。
-          if (ConversationPromptSettings.extractWindowMemory(visible) != null) {
-            continue;
-          }
-          buf.writeln(visible);
-          added++;
+      // 折叠成当前选中版本，排除本轮刚生成、尚未确认的 assistant。
+      final recentRaw = chatService.getRecentMessages(conversationId);
+      final recent = messageGenerationService.messageBuilderService
+          .collapseVersions(recentRaw, _versionSelections);
+      final stableRecent = recent.isNotEmpty &&
+              recent.last.role == 'assistant'
+          ? recent.sublist(0, recent.length - 1)
+          : recent;
+      // 从稳定历史倒序找最近一条 JXMEM 档案（已确认版本，重roll掉的不会出现）。
+      String? stableArchive;
+      for (final m in stableRecent.reversed) {
+        if (m.role != 'assistant') continue;
+        final found =
+            ConversationPromptSettings.extractWindowMemory(m.content);
+        if (found != null && found.trim().isNotEmpty) {
+          stableArchive = ConversationPromptSettings.cleanWindowMemory(found);
+          if (stableArchive.isNotEmpty) break;
         }
-        // v1.10.3：若稳定历史里一条可用正文都没有（比如全新会话只有一条回复），
-        // 才用当前这条兜底——总比把窗口记忆洗空强。正常使用走上面的稳定历史。
-        if (buf.toString().trim().isEmpty) {
-          final currentVisible = ConversationPromptSettings.stripHiddenBlocks(
-            state.fullContentRaw,
-          ).trim();
-          if (currentVisible.isNotEmpty) buf.writeln(currentVisible);
-        }
-        // v1.13：恢复模型吐的 <<JXMEM>> 人物关系档案写入。
-        // v1.10.3 为防重roll把这条路整个删了，只剩把剧情正文堆进 summary，
-        // 导致窗口记忆不再是【人物与关系】【关键事实】档案，退化成正文甚至 '...'。
-        // 现在：优先读本轮回复里的 JXMEM（窗口记忆任务本轮注入、本轮吐档案），
-        // 其次读稳定历史里最近的一条 JXMEM；都不吐就保留上一版档案，
-        // 绝不把剧情正文堆进去（用户要的是人物关系档案，不是当前剧情）。
-        String? windowMem = ConversationPromptSettings.extractWindowMemory(
+      }
+
+      if (hasWindowMemPending) {
+        // 第一段：本轮吐的档案先存草稿，不写档案、不推进水位。
+        final draft = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
-        if (windowMem != null && windowMem.trim().isNotEmpty) {
-          windowMem = ConversationPromptSettings.cleanWindowMemory(windowMem);
-        } else {
-          windowMem = null;
-          for (final m in stableRecent.reversed) {
-            final found =
-                ConversationPromptSettings.extractWindowMemory(m.content);
-            if (found != null && found.trim().isNotEmpty) {
-              windowMem = ConversationPromptSettings.cleanWindowMemory(found);
-              break;
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+          if (draft != null && draft.trim().isNotEmpty) {
+            final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
+            if (cleaned.isNotEmpty) {
+              next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
             }
           }
-        }
-        if (windowMem == null || windowMem.trim().isEmpty) {
-          // 模型没吐档案：保留上一版档案，不堆正文。
-          final existing = ConversationPromptSettings.cleanWindowMemory(
-            currentConv?.summary ?? '');
-          windowMem = existing.isNotEmpty
-              ? existing
-              // 全新会话、实在没有档案，才用本地兜底堆一版，避免空白。
-              : ConversationPromptSettings.localWindowSummary(
-                  '', buf.toString());
-        }
-        if (windowMem!.isEmpty) windowMem = null;
+          return next;
+        });
+      } else if (hasDraft) {
+        // 第二段：上一轮被保留，从稳定历史读档案写入；读不到=被重roll，草稿作废。
         final msgCount = chatService.getMessageCount(conversationId);
         final count = msgCount >= 0 ? msgCount : 0;
-        if (windowMem != null && windowMem.isNotEmpty) {
-          // 无论概要来自模型还是本地兜底，都推进水位并写进窗口记忆。
-          await chatService.updateConversationExtras(conversationId, (extras) {
-            final next = Map<String, dynamic>.from(extras);
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          next.remove(ConversationPromptSettings.windowMemoryDraftKey);
+          if (stableArchive != null && stableArchive.isNotEmpty) {
             next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
-            next.remove(ConversationPromptSettings.windowMemoryPendingKey);
-            return next;
-          });
+          }
+          return next;
+        });
+        if (stableArchive != null && stableArchive.isNotEmpty) {
           await chatService.updateConversationSummary(
-            conversationId, windowMem, count);
-        } else {
-          // 实在提取不出内容，也清标志，避免下轮重复触发。
-          await chatService.updateConversationExtras(conversationId, (extras) {
-            final next = Map<String, dynamic>.from(extras);
-            next.remove(ConversationPromptSettings.windowMemoryPendingKey);
-            return next;
-          });
+            conversationId, stableArchive, count);
         }
       }
     } catch (_) {}
