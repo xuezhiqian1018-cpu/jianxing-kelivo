@@ -221,10 +221,17 @@ class _TokenDisplayWidgetState extends State<TokenDisplayWidget>
 
   Future<void> _hidePopup() async {
     if (!_isShowing) return;
-    try {
-      await _animController?.reverse();
-    } catch (_) {}
+    // 简星 v1.9.0：先立刻把状态和 portal 收掉，再跑关闭动画。
+    // 旧实现先 await reverse（180ms），期间 _isShowing 仍是 true，
+    // 再次点击会被 _togglePopup 当成"关闭"吞掉，表现为"只能点一次"。
+    // 现在状态即时归位，动画只做视觉，不阻塞下一次点击。
+    final anim = _animController;
     _removeOverlayImmediate();
+    if (anim != null && anim.isCompleted) {
+      try {
+        await anim.reverse();
+      } catch (_) {}
+    }
   }
 
   void _removeOverlayImmediate() {
