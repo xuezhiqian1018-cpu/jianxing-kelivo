@@ -272,29 +272,35 @@ class GoogleStreamDecoder implements StreamChunkDecoder {
 
     for (final cand in candidates) {
       if (cand is! Map) continue;
-      final content = cand['content'];
-      if (content is! Map) continue;
-      final parts = content['parts'];
-      if (parts is! List) continue;
+      // 简星 v1.17.4：结束标记必须先读，不能挂在 content/parts 检查后面。
+      // 长预设把输出额度吃紧时，上游最后一帧常只发 finishReason、不带正文；
+      // 旧逻辑会因为 content 不是 Map 直接 continue，把结束标记整帧丢掉，
+      // 结果 canFinishNow 永远为 false，思考链写完后流不结束、界面一直转。
+      final frameFinishReason = cand['finishReason'];
 
-      for (final p in parts) {
-        if (p is! Map) continue;
-        _hasSeenPart = true;
-        _parsePart(
-          p,
-          chunks,
-          onText: (value) => textDelta += value,
-          onReasoning: (value) => reasoningDelta += value,
-        );
+      final content = cand['content'];
+      final parts = content is Map ? content['parts'] : null;
+      if (parts is List) {
+        for (final p in parts) {
+          if (p is! Map) continue;
+          _hasSeenPart = true;
+          _parsePart(
+            p,
+            chunks,
+            onText: (value) => textDelta += value,
+            onReasoning: (value) => reasoningDelta += value,
+          );
+        }
       }
 
-      final fr = cand['finishReason'];
-      if (fr is String && fr.isNotEmpty) {
-        finishReason = fr;
+      // 先处理完本帧 parts 再应用结束标记：同帧既有正文又有 STOP 时
+      // _hasSeenPart 已置位；无正文的纯终止帧也能读到结束标记。
+      if (frameFinishReason is String && frameFinishReason.isNotEmpty) {
+        finishReason = frameFinishReason;
         // Some proxies send empty STOP frames before any parts. Only a new
         // STOP received with or after a part may finish the stream; later
         // parts must not make an earlier empty STOP eligible retroactively.
-        if (fr == 'STOP') _stopAfterPart = _hasSeenPart;
+        if (frameFinishReason == 'STOP') _stopAfterPart = _hasSeenPart;
       }
 
       final gm = cand['groundingMetadata'] ?? obj['groundingMetadata'];
