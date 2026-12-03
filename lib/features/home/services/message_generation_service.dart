@@ -141,49 +141,55 @@ class PreparedGeneration {
 /// v1.9 曾靠字符串找「破甲词结尾句」切分，把世界书切进破甲词、预设切进历史对话，
 /// v1.10 彻底删掉那套字符串猜，改为来源标签精确归类。
 String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
+  // v1.10.2：结构对齐参考面板（大圆环+独立卡片+展开子项），
+  // 分类名沿用简星自己的叫法，不照搬糯叽机专名，避免改名字。
+  // 表情包/永久记忆/episode/SOUL 这些简星没有，坚决不编造。
   const labels = <String, String>{
     'preset': '预设正文',
     'worldBook': '世界书',
+    'instruction': '指令',
     'userSetting': '用户设定',
-    'activeSetting': '本轮新增设定',
     'windowMemory': '窗口记忆档案',
-    'windowMemoryTask': '窗口记忆任务',
-    'historyInstruction': '历史指令',
-    'activeInstruction': '本轮生效指令',
-    'formattingGuide': '排版引导',
-    'execRule': '执行规则',
-    'instructionInjection': '指令注入',
-    'memoryRules': '记忆规则',
-    'searchPrompt': '搜索提示',
-    'memorySnapshot': '记忆快照',
     'chatHistory': '历史对话',
     'toolCall': '工具调用',
     'toolResult': '工具结果',
   };
-  // 预设永远排第一（最高优先级）；破甲词是隐藏底层指令，不再单列，
-  // 合并进「预设正文」展示（用户明确：它属于系统提示词，不该单独占一类）。
   const order = <String, int>{
     'preset': 0,
     'worldBook': 1,
-    'userSetting': 2,
-    'activeSetting': 3,
+    'instruction': 2,
+    'userSetting': 3,
     'windowMemory': 4,
-    'windowMemoryTask': 5,
-    'historyInstruction': 6,
-    'activeInstruction': 7,
-    'formattingGuide': 8,
-    'instructionInjection': 9,
-    'memoryRules': 10,
-    'memorySnapshot': 11,
-    'chatHistory': 12,
-    'toolCall': 13,
-    'toolResult': 14,
+    'chatHistory': 5,
+    'toolCall': 6,
+    'toolResult': 7,
+  };
+  // 把细分来源合并成参考面板的几个大类。
+  // 破甲词/排版引导/执行规则属隐藏指令：token 计入总量、内容不显示。
+  // 各类本轮设定、指令、窗口记忆任务统一并入「对话设置·指令」。
+  const group = <String, String>{
+    'preset': 'preset',
+    'worldBook': 'worldBook',
+    'userSetting': 'userSetting',
+    'windowMemory': 'windowMemory',
+    'activeSetting': 'instruction',
+    'historyInstruction': 'instruction',
+    'activeInstruction': 'instruction',
+    'formattingGuide': 'instruction',
+    'execRule': 'instruction',
+    'instructionInjection': 'instruction',
+    'memoryRules': 'instruction',
+    'searchPrompt': 'instruction',
+    'memorySnapshot': 'instruction',
+    'chatHistory': 'chatHistory',
+    'toolCall': 'toolCall',
+    'toolResult': 'toolResult',
   };
   final buckets = <String, Map<String, dynamic>>{};
   int estimate(String text) => (text.length / 3.2).round(); // 中文约 3.2 字/token
   // 破甲词是隐藏的底层指令：token 计入总量，但内容不出现在任何分类里。
   var hiddenTokens = 0;
-  void add(String key, String role, String text, {int? tokens}) {
+  void add(String key, String role, String text, int tokens, {String? childLabel}) {
     if (text.trim().isEmpty) return;
     final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
       'source': key,
@@ -191,9 +197,18 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
       'role': role,
       'tokens': 0,
       'texts': <String>[],
+      'children': <Map<String, dynamic>>[],
     });
-    bucket['tokens'] = (bucket['tokens'] as int) + (tokens ?? estimate(text));
+    bucket['tokens'] = (bucket['tokens'] as int) + tokens;
     (bucket['texts'] as List<String>).add(text);
+    // 子项：参考面板展开后每行带 role 徽章 + 名称 + token 数。
+    final label = (childLabel ?? text.trim().split('\n').first).replaceAll('\n', ' ');
+    final short = label.length > 24 ? '${label.substring(0, 24)}…' : label;
+    (bucket['children'] as List<Map<String, dynamic>>).add(<String, dynamic>{
+      'label': short,
+      'role': role,
+      'tokens': tokens,
+    });
   }
 
   for (final message in apiMessages) {
@@ -204,16 +219,17 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     )) {
       final meta = seg.meta;
       final jxKind = meta == null ? null : meta['jxKind']?.toString();
-      // 破甲词：隐藏底层指令，token 计入总量、内容不显示。
-      // 排版引导：写在系统提示词里，并入预设正文，都不单独成类。
-      if (jxKind == 'jailbreak' || jxKind == 'formattingGuide') {
+      // 破甲词/排版引导/执行规则是隐藏底层指令：token 计入总量、内容不显示。
+      if (jxKind == 'jailbreak' || jxKind == 'formattingGuide' ||
+          jxKind == 'execRule') {
         hiddenTokens += seg.tokens;
         continue;
       }
-      final key = (jxKind != null && jxKind.isNotEmpty)
+      final fineKey = (jxKind != null && jxKind.isNotEmpty)
           ? jxKind
           : seg.source.wireName;
-      add(key, role, seg.text, tokens: seg.tokens);
+      final key = group[fineKey] ?? fineKey;
+      add(key, role, seg.text, seg.tokens, childLabel: fineKey);
     }
   }
   final items = buckets.values.toList()
@@ -226,6 +242,8 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
   for (final item in items) {
     item['text'] = (item['texts'] as List<String>).join('\n\n');
     item.remove('texts');
+    item['children'] = (item['children'] as List<Map<String, dynamic>>)
+      ..sort((a, b) => (b['tokens'] as int).compareTo(a['tokens'] as int));
   }
   final total = items.fold<int>(0, (sum, i) => sum + (i['tokens'] as int)) +
       hiddenTokens;
