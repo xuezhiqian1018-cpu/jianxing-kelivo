@@ -3357,10 +3357,10 @@ class ChatActions {
         // 等用户接受后它进入历史、下一轮压缩时才会被当作稳定素材读取。
         // 所以这里不再从 state.fullContentRaw 提取，统一走稳定历史兜底。
         final buf = StringBuffer();
-        // 从稳定历史里取尾部最新的几条，倒序向前，最多 4 条。
+        // 从稳定历史里取尾部最新的几条，倒序向前，最多 6 条（保证档案有料）。
         var added = 0;
         for (final m in stableRecent.reversed) {
-          if (added >= 4) break;
+          if (added >= 6) break;
           if (m.role != 'user' && m.role != 'assistant') continue;
           final visible = ConversationPromptSettings.stripHiddenBlocks(
             m.content,
@@ -3374,7 +3374,15 @@ class ChatActions {
           buf.writeln(visible);
           added++;
         }
-        // 本轮正文不再写进窗口记忆——它还没被用户确认，可能马上被重roll。
+        // v1.10.3：若稳定历史里一条可用正文都没有（比如全新会话只有一条回复），
+        // 才用当前这条兜底——总比把窗口记忆洗空强。正常使用走上面的稳定历史。
+        if (buf.toString().trim().isEmpty) {
+          final currentVisible = ConversationPromptSettings.stripHiddenBlocks(
+            state.fullContentRaw,
+          ).trim();
+          if (currentVisible.isNotEmpty) buf.writeln(currentVisible);
+        }
+        // 本轮正文一般不会写进窗口记忆——它还没被用户确认，可能马上被重roll。
         String? windowMem;
         {
 
