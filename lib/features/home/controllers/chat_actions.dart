@@ -3327,21 +3327,22 @@ class ChatActions {
     // 简星 v1.6.0：
     // ① 清掉本轮一次性的"本轮新增设定"标志和遗留的旧整理标志。
     //    设定整理已在生成入口由本地确定性完成，不再靠模型吐标记写回。
-    // ② 窗口记忆（v1.14 两段式，同时解决「档案退化成...」和「重roll污染」）：
-    //    第一段·触发轮：满6轮模型吐了 <<JXMEM>> 档案后，只把档案暂存为草稿，
-    //      不写进窗口记忆、不推进水位——因为这条回复用户随时可能重roll掉。
-    //    第二段·下一轮：用户又发了一条（说明上一条被保留），才从「已确认的稳定历史」
-    //      里读出那份档案写进窗口记忆并推进水位；若上一条被重roll，草稿对应的
-    //      消息已不在选中版本里、稳定历史读不到，草稿自动作废，档案不受污染。
+    // ② 窗口记忆（v1.15 两段式，同时解决「档案退化成...」和「重roll污染」）：
+    //    第一段·触发轮：满6轮模型吐了 <<JXMEM>> 档案后，把「档案全文 + 来源消息id」
+    //      暂存为草稿，不写进窗口记忆、不推进水位——这条回复用户随时可能重roll掉。
+    //    第二段·下一轮：用户又发一条（上一条被保留），才检查草稿对应的消息是否
+    //      仍在折叠后的选中版本里：在→把草稿里的档案全文写进窗口记忆、推进水位；
+    //      不在（被重roll）→草稿作废，重roll的旧对话一个字都不进记忆。
+    //    ★落库正文会剥掉 JXMEM，故档案靠草稿全文存、靠消息id确认，不从历史正文读。
     //    全程纯本地读写，零 API 请求、不多扣钱。
     try {
       final currentConv = chatService.getConversation(conversationId);
       final hasWindowMemPending = currentConv?.extras[
               ConversationPromptSettings.windowMemoryPendingKey] !=
           null;
-      final hasDraft = currentConv?.extras[
-              ConversationPromptSettings.windowMemoryDraftKey] !=
-          null;
+      final draftRaw = currentConv?.extras[
+          ConversationPromptSettings.windowMemoryDraftKey];
+      final hasDraft = draftRaw is String && draftRaw.isNotEmpty;
       await chatService.updateConversationExtras(conversationId, (extras) {
         final next = Map<String, dynamic>.from(extras);
         next.remove(ConversationPromptSettings.settingRewritePendingKey);
@@ -3357,20 +3358,9 @@ class ChatActions {
               recent.last.role == 'assistant'
           ? recent.sublist(0, recent.length - 1)
           : recent;
-      // 从稳定历史倒序找最近一条 JXMEM 档案（已确认版本，重roll掉的不会出现）。
-      String? stableArchive;
-      for (final m in stableRecent.reversed) {
-        if (m.role != 'assistant') continue;
-        final found =
-            ConversationPromptSettings.extractWindowMemory(m.content);
-        if (found != null && found.trim().isNotEmpty) {
-          stableArchive = ConversationPromptSettings.cleanWindowMemory(found);
-          if (stableArchive.isNotEmpty) break;
-        }
-      }
 
       if (hasWindowMemPending) {
-        // 第一段：本轮吐的档案先存草稿，不写档案、不推进水位。
+        // 第一段：本轮吐的档案全文 + 来源消息id 存草稿，不写档案、不推进水位。
         final draft = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
@@ -3381,25 +3371,36 @@ class ChatActions {
             final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
             if (cleaned.isNotEmpty) {
               next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
+              next[ConversationPromptSettings.windowMemoryDraftMsgKey] =
+                  state.messageId;
             }
           }
           return next;
         });
       } else if (hasDraft) {
-        // 第二段：上一轮被保留，从稳定历史读档案写入；读不到=被重roll，草稿作废。
+        // 第二段：确认草稿对应的消息是否仍在选中版本的历史里（没被重roll）。
+        final draftMsgId = currentConv?.extras[
+            ConversationPromptSettings.windowMemoryDraftMsgKey];
+        final stillConfirmed = stableRecent.any(
+          (m) => m.role == 'assistant' && m.id == draftMsgId,
+        );
         final msgCount = chatService.getMessageCount(conversationId);
         final count = msgCount >= 0 ? msgCount : 0;
         await chatService.updateConversationExtras(conversationId, (extras) {
           final next = Map<String, dynamic>.from(extras);
           next.remove(ConversationPromptSettings.windowMemoryDraftKey);
-          if (stableArchive != null && stableArchive.isNotEmpty) {
+          next.remove(ConversationPromptSettings.windowMemoryDraftMsgKey);
+          if (stillConfirmed) {
             next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
           }
           return next;
         });
-        if (stableArchive != null && stableArchive.isNotEmpty) {
-          await chatService.updateConversationSummary(
-            conversationId, stableArchive, count);
+        if (stillConfirmed) {
+          final archive = ConversationPromptSettings.cleanWindowMemory(draftRaw);
+          if (archive.isNotEmpty) {
+            await chatService.updateConversationSummary(
+              conversationId, archive, count);
+          }
         }
       }
     } catch (_) {}
