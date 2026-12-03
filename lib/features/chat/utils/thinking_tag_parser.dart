@@ -110,16 +110,16 @@ class ThinkingTagParser {
           visible.write(input.substring(openStart));
           break;
         }
-        hiddenRanges.add(
-          ThinkingTagHiddenRange(
-            start: openStart,
-            end: input.length,
-            bodyStart: openEnd,
-            bodyEnd: input.length,
-          ),
-        );
-        final thinking = input.substring(openEnd);
-        if (thinking.isNotEmpty) thinkingTexts.add(thinking);
+        // 简星 v1.17.6：未闭合的思考标签不能再吞掉其后的全部正文。
+        // 长预设 + 思考模型下，模型按预设写 <think>/<thinking>/<thought>
+        // 思考链却漏写闭合标记时，旧逻辑把 openStart 到结尾整段当思考隐藏，
+        // 正文一个字都看不到，只剩思考链，用户被迫重 roll 白花钱。
+        //
+        // 现在：开始标记之前的正文已在上方写入；标记本身隐藏（不显示裸标签）；
+        // 标记之后的全部内容作为可见正文保留，绝不再吞正文。
+        // 若尾部确实是模型未写完的原生思考，宁可多显示一段思考文本在正文里，
+        // 也绝不能吞掉用户花钱生成的正文。
+        visible.write(input.substring(openEnd));
         break;
       }
 
