@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class TokenUsage {
   /// Total input, including cache reads and cache writes.
   int get promptTokens => _promptTokens ?? 0;
@@ -121,4 +123,70 @@ class TokenUsage {
       totalTokens: read('totalTokens'),
     );
   }
+}
+
+/// 简星 v1.8.0：本轮上下文分类快照在 providerArtifact 里的存储键。
+const String jxContextBreakdownArtifactKind = 'jx_context_breakdown';
+
+/// 简星 v1.8.0：一条来源分类（含 token 数、所在 role、实际注入正文）。
+class ContextBreakdownItem {
+  const ContextBreakdownItem({
+    required this.source,
+    required this.label,
+    required this.role,
+    required this.tokens,
+    required this.text,
+  });
+
+  final String source;
+  final String label;
+  final String role;
+  final int tokens;
+  final String text;
+
+  factory ContextBreakdownItem.fromJson(Map<String, dynamic> json) {
+    return ContextBreakdownItem(
+      source: (json['source'] ?? '').toString(),
+      label: (json['label'] ?? json['source'] ?? '').toString(),
+      role: (json['role'] ?? '').toString(),
+      tokens: json['tokens'] is num ? (json['tokens'] as num).toInt() : 0,
+      text: (json['text'] ?? '').toString(),
+    );
+  }
+}
+
+/// 简星 v1.8.0：一轮上下文按来源归因的完整快照。
+class ContextBreakdown {
+  const ContextBreakdown({required this.total, required this.items});
+
+  final int total;
+  final List<ContextBreakdownItem> items;
+
+  factory ContextBreakdown.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    final items = rawItems is List
+        ? [
+            for (final e in rawItems)
+              if (e is Map) ContextBreakdownItem.fromJson(Map<String, dynamic>.from(e)),
+          ]
+        : <ContextBreakdownItem>[];
+    return ContextBreakdown(
+      total: json['total'] is num ? (json['total'] as num).toInt() : 0,
+      items: items,
+    );
+  }
+
+  static ContextBreakdown? parse(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      return ContextBreakdown.fromJson(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 分类 token 在总量里的占比（0-100），总量为 0 时返回 0。
+  double percentOf(int part) => total > 0 ? part * 100.0 / total : 0.0;
 }
