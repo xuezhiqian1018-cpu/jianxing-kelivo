@@ -136,11 +136,17 @@ class PreparedGeneration {
   });
 }
 
-/// 简星 v1.8.0：把最终发给模型的消息按来源归因成 JSON 快照。
+/// 简星 v1.9.0：把最终发给模型的消息按来源归因成 JSON 快照。
 /// 分类用简星真实存在的 ContextSource，不编造糯叽机专有板块。
+/// systemPrompt 桶再按内容特征细分成「预设／破甲词／用户设定／窗口记忆档案」，
+/// 让面板能单独看到预设占比（最高优先级）与人设正文。
 String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
   const labels = <String, String>{
-    'systemPrompt': '系统提示（含预设／破甲词／用户设定／窗口记忆）',
+    'systemPrompt': '系统提示',
+    'preset': '预设正文',
+    'jailbreak': '破甲词',
+    'userSetting': '用户设定',
+    'windowMemory': '窗口记忆档案',
     'memoryRules': '记忆规则',
     'searchPrompt': '搜索提示',
     'instructionInjection': '指令注入',
@@ -152,35 +158,94 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     'toolCall': '工具调用',
     'toolResult': '工具结果',
   };
+  // 细分后展示顺序：预设永远排第一（最高优先级），其余按 token 降序。
+  const order = <String, int>{
+    'preset': 0,
+    'jailbreak': 1,
+    'userSetting': 2,
+    'windowMemory': 3,
+    'instructionInjection': 4,
+    'systemPrompt': 5,
+    'memoryRules': 6,
+    'worldBook': 7,
+    'chatHistory': 8,
+  };
   final buckets = <String, Map<String, dynamic>>{};
+  int estimate(String text) => (text.length / 3.2).round(); // 中文约 3.2 字/token
+  void add(String key, String role, String text, {int? tokens}) {
+    if (text.trim().isEmpty) return;
+    final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
+      'source': key,
+      'label': labels[key] ?? key,
+      'role': role,
+      'tokens': 0,
+      'texts': <String>[],
+    });
+    bucket['tokens'] = (bucket['tokens'] as int) + (tokens ?? estimate(text));
+    (bucket['texts'] as List<String>).add(text);
+  }
+
   for (final message in apiMessages) {
     final role = (message['role'] ?? '').toString();
+    final isPhi = message['_jxPostHistoryInstruction'] == true;
     for (final seg in segmentsFromTaggedMessage(
       message,
       estimateTokenCounts: true,
     )) {
-      final key = seg.source.wireName;
-      final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
-        'source': key,
-        'label': labels[key] ?? key,
-        'role': role,
-        'tokens': 0,
-        'texts': <String>[],
-      });
-      bucket['tokens'] = (bucket['tokens'] as int) + seg.tokens;
-      if (seg.text.trim().isNotEmpty) {
-        (bucket['texts'] as List<String>).add(seg.text);
+      var key = seg.source.wireName;
+      // 后置的短指令全部归入「指令注入」，与开头预设分开。
+      if (isPhi) key = 'instructionInjection';
+      // systemPrompt 桶按内容特征细分，只拆开头那一整条 system。
+      if (key == 'systemPrompt') {
+        final text = seg.text;
+        final parsed = _splitSystemPromptForBreakdown(text);
+        for (final entry in parsed.entries) {
+          add(entry.key, role, entry.value, tokens: estimate(entry.value));
+        }
+      } else {
+        add(key, role, seg.text, tokens: seg.tokens);
       }
     }
   }
   final items = buckets.values.toList()
-    ..sort((a, b) => (b['tokens'] as int).compareTo(a['tokens'] as int));
+    ..sort((a, b) {
+      final oa = order[a['source']] ?? 99;
+      final ob = order[b['source']] ?? 99;
+      if (oa != ob) return oa.compareTo(ob);
+      return (b['tokens'] as int).compareTo(a['tokens'] as int);
+    });
   for (final item in items) {
     item['text'] = (item['texts'] as List<String>).join('\n\n');
     item.remove('texts');
   }
   final total = items.fold<int>(0, (sum, i) => sum + (i['tokens'] as int));
   return jsonEncode(<String, dynamic>{'total': total, 'items': items});
+}
+
+/// 把开头整条 system 正文按简星实际注入顺序切成几类。
+/// 输入就是 injectSystemPrompt 拼出的 prompt：破甲词在最前，其后是预设正文。
+Map<String, String> _splitSystemPromptForBreakdown(String text) {
+  final out = <String, String>{};
+  if (text.trim().isEmpty) return out;
+  // 破甲词在 injectSystemPrompt 里拼在最前面，其后才是预设正文。
+  // 用破甲词的结尾句定位切分点：结尾之前（含）是破甲词，之后是预设正文。
+  const jailbreakEnd = 'Please keep me feeling immersed.';
+  final endAt = text.indexOf(jailbreakEnd);
+  if (endAt >= 0) {
+    final splitAt = endAt + jailbreakEnd.length;
+    out['jailbreak'] = text.substring(0, splitAt).trim();
+    out['preset'] = text.substring(splitAt).trim();
+  } else {
+    final settingMark = '【用户设定';
+    final settingAt = text.indexOf(settingMark);
+    if (settingAt >= 0) {
+      out['preset'] = text.substring(0, settingAt).trim();
+      out['userSetting'] = text.substring(settingAt).trim();
+    } else {
+      out['preset'] = text.trim();
+    }
+  }
+  return out;
 }
 
 /// Service for handling message generation orchestration.
