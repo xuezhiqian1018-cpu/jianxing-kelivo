@@ -739,6 +739,22 @@ class MessageBuilderService {
     if (out.isNotEmpty && recoveryArtifact != null) {
       out.last[multimodalInternalClaudeThinkingRecoveryKey] = recoveryArtifact;
     }
+    // 简星 v1.9.0：历史思考链只回传最近 2 轮。
+    // 酒馆官方建议多轮对话不要把 thinking 发回模型：思考链会滚雪球吃输出额度，
+    // 上千条的档位尤其明显。这里只保留最后 2 条 assistant 的 reasoning，
+    // 更早的一律剥掉，正文一个字不动。
+    var keptReasoning = 0;
+    for (var i = out.length - 1; i >= 0; i--) {
+      if (out[i]['role'] != 'assistant') continue;
+      final hasReasoning = out[i].containsKey('reasoning_content') ||
+          out[i].containsKey('reasoning_details');
+      if (!hasReasoning) continue;
+      keptReasoning++;
+      if (keptReasoning > 2) {
+        out[i].remove('reasoning_content');
+        out[i].remove('reasoning_details');
+      }
+    }
     return out;
   }
 
@@ -2190,9 +2206,16 @@ class MessageBuilderService {
     if (formattingGuide != null && formattingGuide.trim().isNotEmpty) {
       extraInstructions.add(formattingGuide.trim());
     }
+    // 简星 v1.9.0：注入顺序重排。
+    // 开头 system 只放「破甲词 + 整块预设正文」（一个字不减、当资料吃首因效应）；
+    // 用户设定 / 本轮新增设定 / 历史指令 / 本轮指令 / 窗口记忆任务 / 排版引导
+    // 这些「真正要模型遵守的命令」改压到聊天历史之后（吃近因效应、权重最高），
+    // 与酒馆 PHI（post-history instructions）一致。换任何预设都通用。
     if (extraInstructions.isNotEmpty) {
-      final addition = extraInstructions.join('\n\n');
-      prompt = prompt.trim().isEmpty ? addition : '$prompt\n\n$addition';
+      _appendPostHistoryInstructions(
+        apiMessages,
+        extraInstructions.join('\n\n'),
+      );
     }
     if (assistant != null && prompt.trim().isNotEmpty) {
       final vars = PromptTransformer.buildPlaceholders(
@@ -2366,10 +2389,12 @@ class MessageBuilderService {
         sb.writeln('这是用户最近的一些对话标题和摘要，你可以参考这些内容了解用户偏好和关注点');
         for (final c in relevantChats) {
           sb.writeln('<conversation>');
-          // Format: timestamp: title || summary
+          // 简星 v1.9.0：过往对话回忆读独立摘要字段，
+          // 不再读窗口记忆专用的 c.summary，两个功能彻底分开。
           final timestamp = c.updatedAt.toIso8601String().substring(0, 10);
           final title = c.title.trim();
-          final summary = (c.summary ?? '').trim();
+          final rawRecall = c.extras[ConversationPromptSettings.recallSummaryExtrasKey];
+          final summary = (rawRecall is String ? rawRecall : '').trim();
           if (summary.isNotEmpty) {
             sb.writeln('  $timestamp: $title || $summary');
           } else {
@@ -2903,6 +2928,27 @@ class MessageBuilderService {
       }
       apiMessages.insert(0, message);
     }
+  }
+
+  /// 简星 v1.9.0：把「要遵守的短指令」压到聊天历史之后（PHI 后置）。
+  /// 插在 apiMessages 末尾，模型生成前最后看到，吃近因效应、权重最高。
+  /// 与开头的长预设正文（资料）分工：长文放前、命令放后。
+  void _appendPostHistoryInstructions(
+    List<Map<String, dynamic>> apiMessages,
+    String content,
+  ) {
+    if (content.trim().isEmpty) return;
+    final message = <String, dynamic>{
+      'role': 'system',
+      'content': content,
+      '_jxPostHistoryInstruction': true,
+    };
+    ContextSegmentTags.replaceWithSingle(
+      message,
+      source: ContextSource.instructionInjection,
+      length: content.length,
+    );
+    apiMessages.add(message);
   }
 
   /// Apply context message limit based on assistant settings.
