@@ -20,6 +20,7 @@ import '../../../core/models/reasoning_request.dart';
 import '../../../core/models/chat_message.dart';
 import '../../../core/models/compress_context_options.dart';
 import '../../../core/models/conversation.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../core/services/chat/context_compression_service.dart';
 import '../../../core/providers/assistant_provider.dart';
 import '../../../core/providers/settings_provider.dart';
@@ -2006,8 +2007,16 @@ class HomeViewModel extends ChangeNotifier {
     final triggerMessageCount =
         assistant?.recentChatsSummaryMessageCount ??
         Assistant.defaultRecentChatsSummaryMessageCount;
+    // 简星 v1.9.0：自动摘要改用独立水位，不再共用窗口记忆推进的
+    // lastSummarizedMessageCount，两个功能彻底解耦。
+    final recallLastCount =
+        convo.extras[ConversationPromptSettings.recallLastCountExtrasKey]
+                is int
+            ? convo.extras[ConversationPromptSettings.recallLastCountExtrasKey]
+                as int
+            : 0;
     if (msgCount == 0 ||
-        msgCount - convo.lastSummarizedMessageCount < triggerMessageCount) {
+        msgCount - recallLastCount < triggerMessageCount) {
       return;
     }
 
@@ -2026,10 +2035,13 @@ class HomeViewModel extends ChangeNotifier {
 
     final cfg = settings.getProviderConfig(provKey);
 
-    final previousSummary = (convo.summary ?? '').trim();
+    // 简星 v1.9.0：自动摘要的上一版与起点都读自己的独立字段，
+    // 不再读窗口记忆的 summary / 水位。
+    final rawRecall = convo.extras[ConversationPromptSettings.recallSummaryExtrasKey];
+    final previousSummary = (rawRecall is String ? rawRecall : '').trim();
     final content = await _chatService.generateSummarySource(
       convo.id,
-      start: convo.lastSummarizedMessageCount.clamp(0, msgCount),
+      start: recallLastCount.clamp(0, msgCount),
       end: msgCount,
     );
     if (content.isEmpty) return;
@@ -2056,11 +2068,13 @@ class HomeViewModel extends ChangeNotifier {
       traceStep?.appendResponse(summary);
 
       if (summary.isNotEmpty) {
-        await _chatService.updateConversationSummary(
-          convo.id,
-          summary,
-          msgCount,
-        );
+        // 简星 v1.9.0：写独立字段，绝不碰 conversation.summary（窗口记忆专用）。
+        await _chatService.updateConversationExtras(convo.id, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          next[ConversationPromptSettings.recallSummaryExtrasKey] = summary;
+          next[ConversationPromptSettings.recallLastCountExtrasKey] = msgCount;
+          return next;
+        });
         traceStep?.addMutation(
           MemoryTraceMutation(
             kind: MemoryTraceMutationKind.conversationSummaryWritten,
