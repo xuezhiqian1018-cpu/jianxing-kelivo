@@ -119,6 +119,10 @@ class PreparedGeneration {
   final int? contextUsageRevision;
   final RequestImageContext? imageContext;
 
+  /// 简星 v1.8.0：本轮真正发给模型的上下文按来源归因后的 JSON 快照。
+  /// 供消息下方的 Token 用量分析面板读取，随消息落库。
+  final String? breakdownJson;
+
   PreparedGeneration({
     required this.apiMessages,
     required this.toolDefs,
@@ -128,7 +132,55 @@ class PreparedGeneration {
     this.contextUsageConfiguration,
     this.contextUsageRevision,
     this.imageContext,
+    this.breakdownJson,
   });
+}
+
+/// 简星 v1.8.0：把最终发给模型的消息按来源归因成 JSON 快照。
+/// 分类用简星真实存在的 ContextSource，不编造糯叽机专有板块。
+String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
+  const labels = <String, String>{
+    'systemPrompt': '系统提示（含预设／破甲词／用户设定／窗口记忆）',
+    'memoryRules': '记忆规则',
+    'searchPrompt': '搜索提示',
+    'instructionInjection': '指令注入',
+    'workspace': '工作区',
+    'skills': '技能',
+    'worldBook': '世界书',
+    'memorySnapshot': '记忆快照',
+    'chatHistory': '历史对话',
+    'toolCall': '工具调用',
+    'toolResult': '工具结果',
+  };
+  final buckets = <String, Map<String, dynamic>>{};
+  for (final message in apiMessages) {
+    final role = (message['role'] ?? '').toString();
+    for (final seg in segmentsFromTaggedMessage(
+      message,
+      estimateTokenCounts: true,
+    )) {
+      final key = seg.source.wireName;
+      final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
+        'source': key,
+        'label': labels[key] ?? key,
+        'role': role,
+        'tokens': 0,
+        'texts': <String>[],
+      });
+      bucket['tokens'] = (bucket['tokens'] as int) + seg.tokens;
+      if (seg.text.trim().isNotEmpty) {
+        (bucket['texts'] as List<String>).add(seg.text);
+      }
+    }
+  }
+  final items = buckets.values.toList()
+    ..sort((a, b) => (b['tokens'] as int).compareTo(a['tokens'] as int));
+  for (final item in items) {
+    item['text'] = (item['texts'] as List<String>).join('\n\n');
+    item.remove('texts');
+  }
+  final total = items.fold<int>(0, (sum, i) => sum + (i['tokens'] as int));
+  return jsonEncode(<String, dynamic>{'total': total, 'items': items});
 }
 
 /// Service for handling message generation orchestration.
@@ -915,8 +967,11 @@ class MessageGenerationService {
         : null;
 
     final currentImageIds = imageContext?.currentGenerationReferenceIds;
+    // 简星 v1.8.0：在消息定型后归因一份分类快照，随本轮消息落库供 Token 面板读取。
+    final breakdownJson = buildContextBreakdownJson(apiMessages);
     return PreparedGeneration(
       apiMessages: apiMessages,
+      breakdownJson: breakdownJson,
       toolDefs: currentImageIds == null || currentImageIds.isEmpty
           ? toolDefs
           : [
