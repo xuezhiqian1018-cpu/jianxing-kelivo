@@ -1295,16 +1295,25 @@ Stream<StreamChunk> sendGoogleStream(
       final responseImageThoughtSigs = decoder.imageThoughtSigs;
 
       if (retryMalformedResponse) {
-        // This is a transient model-generation failure, so retry the unchanged
-        // round once without adding the malformed candidate to conversation.
-        if (malformedResponseRetryCount == 0) {
+        // 简星 v1.18.0：正文/思考已经写出来后绝不重试。
+        // 上游偶发会在正文写一半时回一个 MALFORMED_RESPONSE 结束帧；
+        // v1.17.4 让这种帧能被读到，于是这里触发重发——新请求从头输出
+        // 思考链、旧的正文被顶掉，用户看到"正文突然变思考链、正文全没了"，
+        // 还白花一次 Gemini 费用。已有内容就当作正常收尾，保住已写正文。
+        // 只有"一个字都没出"时才重试，保住原本的瞬态故障恢复能力。
+        if (!decoder.hasProducedContent && malformedResponseRetryCount == 0) {
           malformedResponseRetryCount++;
           retryMalformed = true;
           return;
         }
-        throw const HttpException(
-          'Gemini response generation failed (MALFORMED_RESPONSE)',
-        );
+        if (decoder.hasProducedContent) {
+          // 已有正文，吞掉这个失败标记，正常结束本轮。
+          finishReason = null;
+        } else {
+          throw const HttpException(
+            'Gemini response generation failed (MALFORMED_RESPONSE)',
+          );
+        }
       }
 
       // Flush any buffered inline image that never became Image* events.
