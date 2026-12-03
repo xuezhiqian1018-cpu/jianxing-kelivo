@@ -200,8 +200,10 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
   Widget _buildCacheBar(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final cached = widget.cachedTokens ?? 0;
-    final msg = cached > 0
-        ? '上次实际命中缓存：${_fmt(cached)} tokens'
+    final prompt = widget.promptTokens ?? 0;
+    final pct = prompt > 0 ? (cached * 100 / prompt).toStringAsFixed(0) : '0';
+    final msg = prompt > 0
+        ? '上次实际命中缓存：$cached / ${_fmt(prompt)} ($pct%)'
         : '上次实际命中缓存：接口没有返回缓存数据';
     return Container(
       width: double.infinity,
