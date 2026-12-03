@@ -87,7 +87,10 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final overlay = context.overlaySurface;
-    final items = widget.breakdown.items;
+    // v1.17.8：分类按 token 占比从大到小排列（只改显示顺序，不改数据层）。
+    // 用展开副本排序，避免改动 breakdown.items 原顺序影响其它逻辑。
+    final items = [...widget.breakdown.items]
+      ..sort((a, b) => b.tokens.compareTo(a.tokens));
 
     // v1.10：接近全宽的圆角白卡，小屏左右留 12px，高度自适应不超过屏幕 82%。
     final size = MediaQuery.sizeOf(context);
@@ -349,7 +352,6 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
     Color color,
   ) {
     final cs = Theme.of(context).colorScheme;
-    final preview = item.text.trim().isEmpty ? '（这一类本轮没有注入正文）' : item.text.trim();
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
       child: Container(
@@ -376,8 +378,9 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
                     ),
                   ),
                 const Spacer(),
-                // v1.9 起「全屏看」只给人设（预设正文）这一类，其余分类不显示。
-                if (item.source == 'preset')
+                // v1.17.8：「全屏看」只给「用户设定」（user 人设）这一类。
+                // v1.9 曾误把它挂在 preset（预设正文）上，与示范截图不符。
+                if (item.source == 'userSetting')
                   InkWell(
                     onTap: () => _openFullText(context, item),
                     borderRadius: BorderRadius.circular(4),
@@ -455,17 +458,10 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
               ],
               const SizedBox(height: 4),
             ],
-            const SizedBox(height: 8),
-            Text(
-              preview.length > 200 ? '${preview.substring(0, 200)}…' : preview,
-              style: TextStyle(
-                fontSize: 11,
-                color: cs.onSurface.withValues(alpha: 0.7),
-                height: 1.5,
-              ),
-              maxLines: 5,
-              overflow: TextOverflow.ellipsis,
-            ),
+            // v1.17.8：删掉分类展开后附带的正文预览灰字。
+            // 原先每个分类子项列表下方都再贴一段前 200 字正文，和带 role 徽章的
+            // 子项混在一起、小灰字看不清，且用户分得清正文与思考链、不需要这段预览。
+            // 展开区只保留逐条子项（role 徽章 + 名称 + token 数）。
           ],
         ),
       ),
