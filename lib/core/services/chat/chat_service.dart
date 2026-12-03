@@ -40,6 +40,7 @@ import '../backup/backup_isolate_runner.dart';
 import '../backup/backup_task_progress.dart';
 import '../../database/generation_run.dart';
 import '../../models/chat_message.dart';
+import '../../models/token_usage.dart' show jxContextBreakdownArtifactKind;
 import '../../models/context_operation.dart';
 import '../../models/context_operation_summary.dart';
 import '../../models/compress_context_options.dart';
@@ -265,6 +266,9 @@ class ChatService extends ChangeNotifier {
     claudeThinkingRecoveryArtifactKind,
     geminiThoughtSignatureArtifactKind,
     responsesTurnArtifactKind,
+    // 简星 v1.17.9：上下文分类快照必须进白名单，否则消息重载后读不回来，
+    // Token 面板只剩数字气泡、看不到圆环和分类（"之前的回复点开没有"）。
+    jxContextBreakdownArtifactKind,
   };
   final Map<String, Map<String, String>> _providerArtifactsCache = {};
 
