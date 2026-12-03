@@ -48,6 +48,10 @@ class ConversationPromptSettings {
   static const windowMemoryLastCountKey = 'jianxing.windowMemoryLastCount';
   /// 简星 v1.5.2：本轮需要捎带「窗口记忆概要」的一次性标志。
   static const windowMemoryPendingKey = 'jianxing.windowMemoryPending';
+  /// 简星 v1.14：满6轮那轮模型吐的 JXMEM 档案先暂存到这里，不立刻写进窗口记忆。
+  /// 等下一轮用户继续聊（上一轮被保留）才从稳定历史读出写入；
+  /// 若上一轮被重roll掉，草稿随选中版本变化失效，档案不受污染。
+  static const windowMemoryDraftKey = 'jianxing.windowMemoryDraft';
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
