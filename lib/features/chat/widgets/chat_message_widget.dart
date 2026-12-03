@@ -42,6 +42,7 @@ import '../../../core/services/browser/browser_service.dart';
 import '../../browser/models/browser_tool_presentation.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/chat_message.dart';
+import '../../../core/models/token_usage.dart' show jxContextBreakdownArtifactKind;
 import '../../../core/models/image_context.dart' show ContextImageIdentity;
 import '../../../shared/markdown/link_image_handlers.dart'
     show GeneratedImageMarkdownScope;
@@ -4277,6 +4278,8 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
                                   widget.message.completionTokens,
                               providerId: widget.message.providerId,
                               modelId: widget.message.modelId,
+                              breakdownJson: widget.message.providerArtifactSnapshot[
+                                  jxContextBreakdownArtifactKind],
                             ),
                           ],
                         ],
