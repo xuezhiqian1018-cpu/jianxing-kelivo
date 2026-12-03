@@ -15,6 +15,7 @@ import '../../../core/services/api/request_history_context.dart';
 import '../../../core/services/api/request_image_context.dart';
 import '../../../core/services/api/response_incomplete_exception.dart';
 import '../../../core/services/api/request_token_estimate.dart';
+import '../../../core/models/token_usage.dart' show jxContextBreakdownArtifactKind;
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../core/models/context_operation.dart';
 import '../../../core/models/context_compression_task.dart';
@@ -1440,6 +1441,9 @@ class ChatActions {
             requiredAttachmentMessageId: userMessage.id,
           );
 
+      // 简星 v1.8.0：落库本轮上下文分类快照，供 token 数字点击后的用量面板读取
+      unawaited(_persistBreakdown(assistantMessage.id, prepared.breakdownJson));
+
       // Build user image paths
       final userImagePaths = messageGenerationService.buildUserImagePaths(
         input: input,
@@ -1897,6 +1901,9 @@ class ChatActions {
               processingMessageId: assistantMessage.id,
             );
 
+        // 简星 v1.8.0：落库本轮上下文分类快照
+        unawaited(_persistBreakdown(assistantMessage.id, prepared.breakdownJson));
+
         // Build user image paths
         final userImagePaths = messageGenerationService.buildUserImagePaths(
           input: null,
@@ -2132,6 +2139,9 @@ class ChatActions {
             askUserService: askUserService,
             processingMessageId: streamingMessage.id,
           );
+
+      // 简星 v1.8.0：落库本轮上下文分类快照
+      unawaited(_persistBreakdown(streamingMessage.id, prepared.breakdownJson));
 
       final userImagePaths = messageGenerationService.buildUserImagePaths(
         input: null,
@@ -3071,6 +3081,24 @@ class ChatActions {
           ServerToolInputDelta() ||
           ServerToolInputEnd():
         break;
+    }
+  }
+
+  /// 简星 v1.8.0：把本轮上下文分类快照随 assistant 消息落库，供 Token 面板读取。
+  /// 失败不影响生成，只记录日志。
+  Future<void> _persistBreakdown(String messageId, String? json) async {
+    if (json == null || json.isEmpty) return;
+    try {
+      await chatService.setProviderArtifact(
+        messageId,
+        jxContextBreakdownArtifactKind,
+        json,
+      );
+    } catch (e) {
+      FlutterLogger.log(
+        '[ChatActions] persist breakdown failed: $e',
+        tag: 'ChatActions',
+      );
     }
   }
 
