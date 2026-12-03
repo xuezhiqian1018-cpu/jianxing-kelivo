@@ -85,8 +85,12 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
     final overlay = context.overlaySurface;
     final items = widget.breakdown.items;
 
+    // 简星 v1.9.0：按屏幕尺寸自适应，小屏不再溢出。
+    final size = MediaQuery.sizeOf(context);
+    final maxW = size.width < 400 ? size.width - 16 : 360.0;
+    final maxH = (size.height * 0.72).clamp(280.0, 520.0);
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 360, maxHeight: 520),
+      constraints: BoxConstraints(maxWidth: maxW, maxHeight: maxH),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: overlay,
@@ -353,24 +357,26 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
                   ),
                 ),
               const Spacer(),
-              InkWell(
-                onTap: () => _openFullText(context, item),
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Lucide.Eye, size: 12, color: cs.onSurface.withValues(alpha: 0.6)),
-                      const SizedBox(width: 4),
-                      Text(
-                        '全屏看',
-                        style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.7)),
-                      ),
-                    ],
+              // 简星 v1.9.0：「全屏看」只给人设（预设正文）这一类，其余分类不显示。
+              if (item.source == 'preset')
+                InkWell(
+                  onTap: () => _openFullText(context, item),
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Lucide.Eye, size: 12, color: cs.onSurface.withValues(alpha: 0.6)),
+                        const SizedBox(width: 4),
+                        Text(
+                          '全屏看',
+                          style: TextStyle(fontSize: 11, color: cs.onSurface.withValues(alpha: 0.7)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 6),
