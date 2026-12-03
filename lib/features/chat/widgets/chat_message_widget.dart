@@ -3198,6 +3198,25 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
     );
   }
 
+  /// 简星 v1.17.3：正文渲染入口统一剥隐藏块。
+  /// 带思考链/工具的消息走 fromParts 路径，正文来自 TextPart.text，
+  /// 上一版只洗 visualContent 不够；这里在 parts 入口再洗一次，
+  /// 保证落库残留的 <<JXMEM>>/<<JXCFG>> 也不会出现在正文。
+  List<MessagePart> _visibleParts(List<MessagePart> source) {
+    var changed = false;
+    final out = <MessagePart>[];
+    for (final part in source) {
+      if (part is TextPart) {
+        final clean = ConversationPromptSettings.stripHiddenBlocks(part.text);
+        if (!identical(clean, part.text) && clean != part.text) changed = true;
+        out.add(TextPart(clean));
+      } else {
+        out.add(part);
+      }
+    }
+    return changed ? out : source;
+  }
+
   TimelineProjection _projectAssistantTimeline(
     String visualContent, {
     List<ReasoningSegment>? reasoningSegments,
@@ -3232,8 +3251,11 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
           toolStartIndex: segment.toolStartIndex,
         ),
     ];
-    final parts = widget.message.parts;
-    if (widget.message.isStreaming &&
+    final rawParts = widget.message.parts;
+    final parts = _visibleParts(rawParts);
+    // 含隐藏块时禁用增量投影，强制走会应用清洗结果的全量路径。
+    if (identical(parts, rawParts) &&
+        widget.message.isStreaming &&
         parts is MessagePartSnapshot &&
         parts.arrivalOrdered &&
         (assistant?.regexRules.isEmpty ?? true) &&
