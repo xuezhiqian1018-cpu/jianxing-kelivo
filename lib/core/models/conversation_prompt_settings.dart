@@ -325,12 +325,9 @@ class ConversationPromptSettings {
   /// oldSummary = 上一版档案；newMaterial = 本轮正文 + 最近几条历史拼成的素材。
   static String localWindowSummary(String oldSummary, String newMaterial) {
     final old = cleanWindowMemory(oldSummary);
-    var fresh = stripHiddenBlocks(newMaterial).trim();
-    // 新素材去掉 markdown 符号、压平空白，限长避免无限膨胀。
-    fresh = fresh.replaceAll(RegExp(r'[\*`~>]'), '');
-    fresh = fresh.replaceAll(RegExp(r'\s+'), ' ').trim();
-    const freshMax = 400;
-    if (fresh.length > freshMax) fresh = '${fresh.substring(0, freshMax)}…';
+    // v1.17.2：按用户要求，旧档案原样保留，新素材原样附在后面等模型整理。
+    // 不再压平空白、不再去 markdown 符号、不再截 400 字——不简化、不改变意思。
+    final fresh = stripHiddenBlocks(newMaterial).trim();
     if (old.isEmpty) return fresh;
     if (fresh.isEmpty) return old;
     return '$old\n【待整理素材】\n$fresh';
