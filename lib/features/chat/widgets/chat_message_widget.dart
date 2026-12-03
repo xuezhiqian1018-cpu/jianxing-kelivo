@@ -27,6 +27,7 @@ import 'package:flutter/foundation.dart'
 import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import '../../../core/services/haptics.dart';
+import '../../../core/models/conversation_prompt_settings.dart';
 import '../../../shared/widgets/optional_shader_mask.dart';
 import 'package:provider/provider.dart';
 import 'dart:io';
@@ -3417,7 +3418,11 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
       scope: AssistantRegexScope.assistant,
       target: AssistantRegexTransformTarget.visual,
     );
-    final visualContent = mappedVisual.text;
+    // 简星 v1.17：旧消息/未闭合模型输出里可能残留 <<JXMEM>>/<<JXCFG>>，
+    // 显示前再剥一次，保证隐藏档案绝不出现在正文。
+    final visualContent = ConversationPromptSettings.stripHiddenBlocks(
+      mappedVisual.text,
+    );
     final visualTranslation = widget.message.translation != null
         ? _applyVisualAssistantRegexes(
             widget.message.translation!,
