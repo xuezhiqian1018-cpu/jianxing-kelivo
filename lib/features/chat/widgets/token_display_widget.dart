@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 import '../../../l10n/app_localizations.dart';
+import '../../../core/models/token_usage.dart';
 import 'token_detail_popup.dart';
+import 'token_usage_analysis_popup.dart';
 
 /// Compact token display that shows "123 tokens" and pops up a detail bubble.
 ///
@@ -27,6 +29,7 @@ class TokenDisplayWidget extends StatefulWidget {
     this.totalCompletionTokens,
     this.providerId,
     this.modelId,
+    this.breakdownJson,
   });
 
   final int totalTokens;
@@ -41,6 +44,9 @@ class TokenDisplayWidget extends StatefulWidget {
   final int? totalCompletionTokens;
   final String? providerId;
   final String? modelId;
+
+  /// 简星 v1.8.0：本轮上下文分类快照 JSON，有值时弹出用量分析面板。
+  final String? breakdownJson;
 
   @override
   State<TokenDisplayWidget> createState() => _TokenDisplayWidgetState();
@@ -66,7 +72,10 @@ class _TokenDisplayWidgetState extends State<TokenDisplayWidget>
       defaultTargetPlatform == TargetPlatform.windows ||
       defaultTargetPlatform == TargetPlatform.linux;
 
+  ContextBreakdown? get _breakdown => ContextBreakdown.parse(widget.breakdownJson);
+
   bool get _hasDetailData =>
+      _breakdown != null ||
       (widget.promptTokens != null && widget.promptTokens! > 0) ||
       (widget.completionTokens != null && widget.completionTokens! > 0) ||
       (widget.reasoningTokens != null && widget.reasoningTokens! > 0) ||
@@ -166,24 +175,47 @@ class _TokenDisplayWidgetState extends State<TokenDisplayWidget>
                   _isHoveringPopup = false;
                   _scheduleHide();
                 },
-                child: TokenDetailPopup(
-                  promptTokens: widget.promptTokens,
-                  completionTokens: widget.completionTokens,
-                  cachedTokens: widget.cachedTokens,
-                  reasoningTokens: widget.reasoningTokens,
-                  cacheWriteTokens: widget.cacheWriteTokens,
-                  durationMs: widget.durationMs,
-                  firstResponseMs: widget.firstResponseMs,
-                  firstTokenMs: widget.firstTokenMs,
-                  totalCompletionTokens: widget.totalCompletionTokens,
-                  providerId: widget.providerId,
-                  modelId: widget.modelId,
-                ),
+                child: _buildPopupBody(),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// 简星 v1.8.0：有分类快照时弹出用量分析面板，否则退回原 token 明细气泡。
+  Widget _buildPopupBody() {
+    final breakdown = _breakdown;
+    if (breakdown != null) {
+      return TokenUsageAnalysisPopup(
+        breakdown: breakdown,
+        promptTokens: widget.promptTokens,
+        completionTokens: widget.completionTokens,
+        cachedTokens: widget.cachedTokens,
+        reasoningTokens: widget.reasoningTokens,
+        cacheWriteTokens: widget.cacheWriteTokens,
+        durationMs: widget.durationMs,
+        firstResponseMs: widget.firstResponseMs,
+        firstTokenMs: widget.firstTokenMs,
+        totalCompletionTokens: widget.totalCompletionTokens,
+        providerId: widget.providerId,
+        modelId: widget.modelId,
+        onClose: _hidePopup,
+      );
+    }
+    return TokenDetailPopup(
+      promptTokens: widget.promptTokens,
+      completionTokens: widget.completionTokens,
+      cachedTokens: widget.cachedTokens,
+      reasoningTokens: widget.reasoningTokens,
+      cacheWriteTokens: widget.cacheWriteTokens,
+      durationMs: widget.durationMs,
+      firstResponseMs: widget.firstResponseMs,
+      firstTokenMs: widget.firstTokenMs,
+      totalCompletionTokens: widget.totalCompletionTokens,
+      providerId: widget.providerId,
+      modelId: widget.modelId,
     );
   }
 
