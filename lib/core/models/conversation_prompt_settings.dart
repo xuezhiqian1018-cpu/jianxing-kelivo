@@ -241,15 +241,44 @@ class ConversationPromptSettings {
   static String? extractWindowMemory(String raw) =>
       _extractBetween(raw, windowMemoryBegin, windowMemoryEnd);
 
+  /// 档案正文的固定小标题。只有"标记后紧跟这些标题"才认定为档案块，
+  /// 才能把未闭合的整段藏掉；否则一律当剧情正文保留，绝不吞正文。
+  static const _archiveHeads = <String>[
+    '【人物与关系】',
+    '【关键事实】',
+    '【待整理素材】',
+  ];
+
+  static bool _looksLikeArchiveBody(String rest) {
+    final trimmed = rest.trimLeft();
+    for (final head in _archiveHeads) {
+      if (trimmed.startsWith(head)) return true;
+    }
+    return false;
+  }
+
   /// 把一对隐藏标记及其内容从"给用户看的正文"里剥掉，支持流式半到达。
+  ///
+  /// 简星 v1.17.6：未闭合标记不再一刀切砍到末尾。长预设 + 思考模型下，
+  /// 模型常把 <<JXMEM>>/<<JXCFG>> 吐在正文开头或正文中途却漏写闭合标记；
+  /// 旧逻辑 `if (close < 0) return substring(0, start)` 会把标记之后的全部
+  /// 剧情正文一起吞掉，界面只剩思考链，用户被迫重 roll 白花钱。
+  /// 现在只有"标记后明确是档案小标题"才隐藏整段（防档案泄漏到正文）；
+  /// 其余情况只去掉标记本身，把后面的正文原样留下。
   static String _stripBetween(String text, String begin, String end) {
     final start = text.indexOf(begin);
     if (start >= 0) {
       final bodyStart = start + begin.length;
       final close = text.indexOf(end, bodyStart);
-      if (close < 0) return text.substring(0, start);
-      final tail = text.substring(close + end.length);
-      return text.substring(0, start) + tail;
+      if (close >= 0) {
+        final tail = text.substring(close + end.length);
+        return text.substring(0, start) + tail;
+      }
+      // 未闭合：只有窗口记忆档案块才整段隐藏，其余保留正文。
+      final rest = text.substring(bodyStart);
+      final isArchive =
+          begin == windowMemoryBegin && _looksLikeArchiveBody(rest);
+      return isArchive ? text.substring(0, start) : text.substring(0, start) + rest;
     }
     // 开始标记尚未完整到达时藏掉末尾前缀，避免逐字闪出半个标记。
     for (var len = begin.length - 1; len >= 2; len--) {
