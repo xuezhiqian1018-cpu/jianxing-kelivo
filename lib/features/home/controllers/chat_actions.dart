@@ -3382,18 +3382,39 @@ class ChatActions {
           ).trim();
           if (currentVisible.isNotEmpty) buf.writeln(currentVisible);
         }
-        // 本轮正文一般不会写进窗口记忆——它还没被用户确认，可能马上被重roll。
-        String? windowMem;
-        {
-
-          // v1.7.0：把上一版档案一起传进去，本地兜底也走"旧档案+新素材"累积，
-          // 绝不把之前攒下的人物关系清空。
-          windowMem = ConversationPromptSettings.localWindowSummary(
-            currentConv?.summary ?? '',
-            buf.toString(),
-          );
-          if (windowMem.isEmpty) windowMem = null;
+        // v1.13：恢复模型吐的 <<JXMEM>> 人物关系档案写入。
+        // v1.10.3 为防重roll把这条路整个删了，只剩把剧情正文堆进 summary，
+        // 导致窗口记忆不再是【人物与关系】【关键事实】档案，退化成正文甚至 '...'。
+        // 现在：优先读本轮回复里的 JXMEM（窗口记忆任务本轮注入、本轮吐档案），
+        // 其次读稳定历史里最近的一条 JXMEM；都不吐就保留上一版档案，
+        // 绝不把剧情正文堆进去（用户要的是人物关系档案，不是当前剧情）。
+        String? windowMem = ConversationPromptSettings.extractWindowMemory(
+          state.fullContentRaw,
+        );
+        if (windowMem != null && windowMem.trim().isNotEmpty) {
+          windowMem = ConversationPromptSettings.cleanWindowMemory(windowMem);
+        } else {
+          windowMem = null;
+          for (final m in stableRecent.reversed) {
+            final found =
+                ConversationPromptSettings.extractWindowMemory(m.content);
+            if (found != null && found.trim().isNotEmpty) {
+              windowMem = ConversationPromptSettings.cleanWindowMemory(found);
+              break;
+            }
+          }
         }
+        if (windowMem == null || windowMem.trim().isEmpty) {
+          // 模型没吐档案：保留上一版档案，不堆正文。
+          final existing = ConversationPromptSettings.cleanWindowMemory(
+            currentConv?.summary ?? '');
+          windowMem = existing.isNotEmpty
+              ? existing
+              // 全新会话、实在没有档案，才用本地兜底堆一版，避免空白。
+              : ConversationPromptSettings.localWindowSummary(
+                  '', buf.toString());
+        }
+        if (windowMem!.isEmpty) windowMem = null;
         final msgCount = chatService.getMessageCount(conversationId);
         final count = msgCount >= 0 ? msgCount : 0;
         if (windowMem != null && windowMem.isNotEmpty) {
