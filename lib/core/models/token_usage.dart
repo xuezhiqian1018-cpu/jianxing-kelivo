@@ -129,6 +129,27 @@ class TokenUsage {
 const String jxContextBreakdownArtifactKind = 'jx_context_breakdown';
 
 /// 简星 v1.8.0：一条来源分类（含 token 数、所在 role、实际注入正文）。
+class ContextBreakdownChild {
+  const ContextBreakdownChild({
+    required this.label,
+    required this.role,
+    required this.tokens,
+  });
+
+  final String label;
+  final String role;
+  final int tokens;
+
+  factory ContextBreakdownChild.fromJson(Map<String, dynamic> json) {
+    return ContextBreakdownChild(
+      label: (json['label'] ?? '').toString(),
+      role: (json['role'] ?? '').toString(),
+      tokens: json['tokens'] is num ? (json['tokens'] as num).toInt() : 0,
+    );
+  }
+}
+
+/// 简星 v1.8.0：一条来源分类（含 token 数、所在 role、实际注入正文）。
 class ContextBreakdownItem {
   const ContextBreakdownItem({
     required this.source,
@@ -136,6 +157,7 @@ class ContextBreakdownItem {
     required this.role,
     required this.tokens,
     required this.text,
+    this.children = const <ContextBreakdownChild>[],
   });
 
   final String source;
@@ -143,14 +165,25 @@ class ContextBreakdownItem {
   final String role;
   final int tokens;
   final String text;
+  /// v1.10.2：展开后逐条显示的子项（每条带 role 徽章 + 名称 + token 数）。
+  final List<ContextBreakdownChild> children;
 
   factory ContextBreakdownItem.fromJson(Map<String, dynamic> json) {
+    final rawChildren = json['children'];
+    final children = rawChildren is List
+        ? [
+            for (final e in rawChildren)
+              if (e is Map)
+                ContextBreakdownChild.fromJson(Map<String, dynamic>.from(e)),
+          ]
+        : <ContextBreakdownChild>[];
     return ContextBreakdownItem(
       source: (json['source'] ?? '').toString(),
       label: (json['label'] ?? json['source'] ?? '').toString(),
       role: (json['role'] ?? '').toString(),
       tokens: json['tokens'] is num ? (json['tokens'] as num).toInt() : 0,
       text: (json['text'] ?? '').toString(),
+      children: children,
     );
   }
 }
