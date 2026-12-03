@@ -380,19 +380,31 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   }
 
   Future<void> _editPrompt(int index) async {
-    final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(
+    final current = _prompts[index];
+    final result = await Navigator.of(context).push<_PromptEditResult>(
+      MaterialPageRoute<_PromptEditResult>(
         builder: (_) => _PromptTextPage(
-          title: _prompts[index].name.isEmpty ? '提示词' : _prompts[index].name,
-          initial: _prompts[index].content,
+          title: current.name.isEmpty ? '提示词' : current.name,
+          initial: current.content,
+          initialName: current.name,
+          initialRole: current.role,
         ),
       ),
     );
-    if (result != null && mounted) {
-      setState(() {
-        _prompts[index] = _prompts[index].copyWith(content: result);
-      });
-    }
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result.deleted) {
+        _prompts.removeAt(index);
+        return;
+      }
+      final nextRole = result.role ?? current.role;
+      _prompts[index] = current.copyWith(
+        name: result.name ?? current.name,
+        content: result.content ?? current.content,
+        role: nextRole,
+        systemPrompt: nextRole == 'system',
+      );
+    });
   }
 
   /// 拖动排序：按手柄把条目从 oldIndex 移到 newIndex。
@@ -554,8 +566,29 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(p.name.isEmpty ? '条目' : p.name,
-                                  style: TextStyle(fontSize: 13, color: cs.onSurface)),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(p.name.isEmpty ? '条目' : p.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 13, color: cs.onSurface)),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: cs.surfaceContainerHighest,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      p.role == 'assistant' ? 'assistant' : (p.role == 'user' ? 'user' : 'system'),
+                                      style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
                               Text(
                                 p.content.trim().isEmpty ? '（空，点进去写）' : p.content.trim(),
                                 maxLines: 1,
@@ -612,11 +645,27 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   }
 }
 
-/// 提示词条目全文编辑页。
+/// 条目编辑结果：名称 / 角色 / 正文 / 是否删除。
+class _PromptEditResult {
+  const _PromptEditResult({this.name, this.role, this.content, this.deleted = false});
+  final String? name;
+  final String? role;
+  final String? content;
+  final bool deleted;
+}
+
+/// 提示词条目全文编辑页：改名 + 角色 + 正文 + 删除。
 class _PromptTextPage extends StatefulWidget {
-  const _PromptTextPage({required this.title, required this.initial});
+  const _PromptTextPage({
+    required this.title,
+    required this.initial,
+    required this.initialName,
+    required this.initialRole,
+  });
   final String title;
   final String initial;
+  final String initialName;
+  final String initialRole;
 
   @override
   State<_PromptTextPage> createState() => _PromptTextPageState();
@@ -624,11 +673,32 @@ class _PromptTextPage extends StatefulWidget {
 
 class _PromptTextPageState extends State<_PromptTextPage> {
   late final _ctrl = TextEditingController(text: widget.initial);
+  late final _nameCtrl = TextEditingController(text: widget.initialName);
+  late String _role = widget.initialRole;
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _nameCtrl.dispose();
     super.dispose();
+  }
+
+  void _confirmDelete() {
+    showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除条目'),
+        content: const Text('确定删除这条提示词吗？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('删除')),
+        ],
+      ),
+    ).then((ok) {
+      if (ok == true && mounted) {
+        Navigator.of(context).pop(const _PromptEditResult(deleted: true));
+      }
+    });
   }
 
   @override
@@ -643,31 +713,107 @@ class _PromptTextPageState extends State<_PromptTextPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(_ctrl.text),
+            onPressed: () {
+              final typedName = _nameCtrl.text.trim();
+              Navigator.of(context).pop(_PromptEditResult(
+                // 名称清空则保留原名，避免条目失去标识；正文允许清空。
+                name: typedName.isEmpty ? widget.initialName : typedName,
+                role: _role,
+                content: _ctrl.text,
+              ));
+            },
             child: const Text('保存'),
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(14),
-        child: TextField(
-          controller: _ctrl,
-          maxLines: null,
-          expands: true,
-          textAlignVertical: TextAlignVertical.top,
-          keyboardType: TextInputType.multiline,
-          decoration: InputDecoration(
-            hintText: '这一条提示词的正文',
-            hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            filled: true,
-            fillColor: cs.surfaceContainerLowest,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: BorderSide.none,
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            child: TextField(
+              controller: _nameCtrl,
+              decoration: InputDecoration(
+                labelText: '条目名称',
+                labelStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                filled: true,
+                fillColor: cs.surfaceContainerLowest,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+              style: TextStyle(fontSize: 14, color: cs.onSurface),
             ),
           ),
-          style: TextStyle(fontSize: 14, color: cs.onSurface, height: 1.5),
-        ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 62,
+                  child: Text('角色', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                ),
+                Expanded(
+                  child: SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'system', label: Text('system')),
+                      ButtonSegment(value: 'user', label: Text('user')),
+                      ButtonSegment(value: 'assistant', label: Text('assistant')),
+                    ],
+                    selected: <String>{_role == 'user' || _role == 'assistant' ? _role : 'system'},
+                    onSelectionChanged: (set) => setState(() => _role = set.first),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+            child: Text(
+              'system 进系统提示词；user/assistant 作为示例消息注入（需在窗口开启系统提示）',
+              style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: TextField(
+                controller: _ctrl,
+                maxLines: null,
+                expands: true,
+                textAlignVertical: TextAlignVertical.top,
+                keyboardType: TextInputType.multiline,
+                decoration: InputDecoration(
+                  hintText: '这一条提示词的正文',
+                  hintStyle: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  filled: true,
+                  fillColor: cs.surfaceContainerLowest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+                style: TextStyle(fontSize: 14, color: cs.onSurface, height: 1.5),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _confirmDelete,
+                  icon: Icon(Lucide.Trash2, size: 16, color: cs.error),
+                  label: Text('删除条目', style: TextStyle(color: cs.error)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: cs.error.withValues(alpha: 0.4)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
