@@ -1175,7 +1175,11 @@ class MessageGenerationService {
         final lastMemCount = lastMemRaw is int
             ? lastMemRaw
             : (lastMemRaw is String ? int.tryParse(lastMemRaw) ?? 0 : 0);
-        if (msgCountBefore - lastMemCount >= 6) {
+        // v1.14：若上一轮已有待确认的档案草稿，本轮只负责写入草稿，
+        // 不再重复下发「更新档案」任务，避免草稿永远被覆盖、档案写不进去。
+        final hasPendingDraft =
+            extras[ConversationPromptSettings.windowMemoryDraftKey] != null;
+        if (msgCountBefore - lastMemCount >= 6 && !hasPendingDraft) {
           next[ConversationPromptSettings.windowMemoryPendingKey] = true;
         }
         // 简星：括号指令分成两份。
