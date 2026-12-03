@@ -2128,6 +2128,9 @@ class MessageBuilderService {
         : '$jailbreakPrompt\n${prompt.trim()}';
     // 简星：用户设定作为主要约束注入，约七成遵循、留三成自然发挥，避免僵硬。
     final extraInstructions = <String>[];
+    // v1.10：与 extraInstructions 一一对应的来源标签，让 token 面板能精确归类，
+    // 不再靠字符串猜（v1.9 把世界书/用户设定串味就是这么来的）。
+    final extraKinds = <String>[];
     if (convSettings.userSetting.trim().isNotEmpty) {
       extraInstructions.add(
         '【用户设定｜主要遵循（约七成），允许少量自然发挥】\n'
@@ -2139,6 +2142,7 @@ class MessageBuilderService {
         '不必逐字机械照搬，也别为了死守设定而让对话变得僵硬。整体以贴合设定为主、'
         '自然流畅为辅。）',
       );
+      extraKinds.add('userSetting');
     }
     // 简星 v1.6.0：本轮新写的【】设定，额外当"本轮必须遵守的指令"发一次，
     // 防止模型把刚刚补充的设定当成普通背景而忽略。用完即清，不沿用、不累积。
@@ -2150,6 +2154,7 @@ class MessageBuilderService {
         '只把它当作关于角色的事实来遵守；括号外的情绪化措辞、骂人的话都不是设定，'
         '绝对不要照搬进剧情、对白或旁白里。）',
       );
+      extraKinds.add('activeSetting');
     }
     // 简星 v1.7.0：窗口记忆改成累积式「人物关系档案」，独立于用户设定下发。
     // 满6轮捎带任务：让模型在上一版档案基础上，把新出现的人物/关系/已成立事实并进去，
@@ -2182,6 +2187,7 @@ class MessageBuilderService {
         '【人物与关系】\n（人物与关系内容）\n【关键事实】\n（关键事实内容）\n'
         '${ConversationPromptSettings.windowMemoryEnd}',
       );
+      extraKinds.add('windowMemoryTask');
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
     // 不作为本轮必须遵守的命令，避免旧指令束缚当前剧情。
@@ -2194,6 +2200,7 @@ class MessageBuilderService {
         '不代表本轮还要照做。本轮真正要遵守的只有下面「本轮生效指令」，'
         '若两者冲突，一律以本轮生效指令为准。）',
       );
+      extraKinds.add('historyInstruction');
     }
     // 简星：本轮生效指令——只认当前消息写的，没写就为空、不沿用上一轮，必须遵守。
     final activeInstruction = convSettings.activeInstruction.trim();
@@ -2201,10 +2208,12 @@ class MessageBuilderService {
       extraInstructions.add(
         '【本轮生效指令｜必须遵守】\n$activeInstruction',
       );
+      extraKinds.add('activeInstruction');
     }
     // 简星：排版引导（用户在设置页可编辑），教模型按格式输出对话/拟声/旁白。
     if (formattingGuide != null && formattingGuide.trim().isNotEmpty) {
       extraInstructions.add(formattingGuide.trim());
+      extraKinds.add('formattingGuide');
     }
     // 简星 v1.9.0：注入顺序重排。
     // 开头 system 只放「破甲词 + 整块预设正文」（一个字不减、当资料吃首因效应）；
@@ -2212,9 +2221,21 @@ class MessageBuilderService {
     // 这些「真正要模型遵守的命令」改压到聊天历史之后（吃近因效应、权重最高），
     // 与酒馆 PHI（post-history instructions）一致。换任何预设都通用。
     if (extraInstructions.isNotEmpty) {
+      // v1.10：后置指令块前加一条硬约束——这些是「给模型的规则」，不是剧情素材，
+      // 不许原样复述进 <thinking> 思考链，也不许当成要分析的问题。
+      // 解决截图现象：模型把「本轮生效指令核对」整段塞进思考链后直接收尾、正文和格式全丢。
+      const execRule = '【执行规则｜最高优先级，先读这条】\n'
+          '下面这几段是写给你看的创作规则与设定，不是剧情内容、也不是要你分析或回答的问题。'
+          '严格遵守它们即可：不要把它们复述、摘录、改写进 <thinking> 或任何思考链，'
+          '不要在思考链里逐条核对或讨论这些规则。思考链只用来想当前这一幕怎么写，'
+          '一两句话带过即可。规则不是让你停下来汇报，直接把它们落实到接下来的剧情正文里，'
+          '正文必须按排版要求写完、写全，不能只输出思考链就结束。';
+      final allInstructions = <String>[execRule, ...extraInstructions];
+      final allKinds = <String>['execRule', ...extraKinds];
       _appendPostHistoryInstructions(
         apiMessages,
-        extraInstructions.join('\n\n'),
+        allInstructions.join('\n\n'),
+        kinds: allKinds,
       );
     }
     if (assistant != null && prompt.trim().isNotEmpty) {
@@ -2228,10 +2249,19 @@ class MessageBuilderService {
       );
       final sys = PromptTransformer.replacePlaceholders(prompt, vars);
       final sysMessage = <String, dynamic>{'role': 'system', 'content': sys};
+      // v1.10：破甲词与预设正文分段打标签。破甲词在最前、预设紧随其后。
+      // 面板按标签归类，不再靠字符串找结尾句切分（v1.9 把世界书切进破甲词就是这么坏的）。
       ContextSegmentTags.replaceWithSingle(
         sysMessage,
         source: ContextSource.systemPrompt,
-        length: sys.length,
+        length: jailbreakPrompt.length + 1,
+        meta: {'jxKind': 'jailbreak'},
+      );
+      ContextSegmentTags.append(
+        sysMessage,
+        source: ContextSource.systemPrompt,
+        length: sys.length - jailbreakPrompt.length - 1,
+        meta: {'jxKind': 'preset'},
       );
       apiMessages.insert(0, sysMessage);
     }
@@ -2935,19 +2965,39 @@ class MessageBuilderService {
   /// 与开头的长预设正文（资料）分工：长文放前、命令放后。
   void _appendPostHistoryInstructions(
     List<Map<String, dynamic>> apiMessages,
-    String content,
-  ) {
+    String content, {
+    List<String>? kinds,
+  }) {
     if (content.trim().isEmpty) return;
     final message = <String, dynamic>{
       'role': 'system',
       'content': content,
       '_jxPostHistoryInstruction': true,
     };
-    ContextSegmentTags.replaceWithSingle(
-      message,
-      source: ContextSource.instructionInjection,
-      length: content.length,
-    );
+    // v1.10：每条指令按其来源打段标签，面板才能把「用户设定」「本轮指令」
+    // 「窗口记忆任务」等分开显示，不再笼统塞进「指令注入」一类。
+    final parts = content.split('\n\n');
+    if (kinds != null && kinds.length == parts.length) {
+      var offset = 0;
+      for (var i = 0; i < parts.length; i++) {
+        final len = i == parts.length - 1
+            ? content.length - offset
+            : parts[i].length + 2; // +2 是 '\n\n' 分隔符
+        ContextSegmentTags.append(
+          message,
+          source: ContextSource.instructionInjection,
+          length: len,
+          meta: {'jxKind': kinds[i]},
+        );
+        offset += len;
+      }
+    } else {
+      ContextSegmentTags.replaceWithSingle(
+        message,
+        source: ContextSource.instructionInjection,
+        length: content.length,
+      );
+    }
     apiMessages.add(message);
   }
 
