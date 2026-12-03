@@ -83,6 +83,12 @@ class GoogleStreamDecoder implements StreamChunkDecoder {
   bool retryMalformedResponse = false;
   bool streamComplete = false;
 
+  /// 简星 v1.18.0：本轮是否已经输出过任何正文/思考内容。
+  /// 已有内容时遇到 MALFORMED_RESPONSE 绝不重试——重试会把已经写好的
+  /// 正文冲掉、从头输出思考链，用户看到"正文突然变思考链、正文没了"，
+  /// 还要多花一次 Gemini 请求。只有在"一个字都没出"时重试才有意义。
+  bool get hasProducedContent => _hasSeenPart;
+
   final List<GoogleFunctionCall> functionCalls = <GoogleFunctionCall>[];
   final List<Map<String, dynamic>> roundModelParts = <Map<String, dynamic>>[];
   String? textThoughtSigKey;
