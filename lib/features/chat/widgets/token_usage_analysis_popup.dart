@@ -187,7 +187,7 @@ class _TokenUsageAnalysisPopupState extends State<TokenUsageAnalysisPopup> {
           IconButton(
             icon: Icon(Lucide.X, size: 16, color: cs.onSurface.withValues(alpha: 0.6)),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(28, 28),
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
             onPressed: () => widget.onClose?.call(),
             tooltip: '关闭',
           ),
