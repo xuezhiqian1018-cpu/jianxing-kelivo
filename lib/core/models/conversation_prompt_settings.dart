@@ -241,8 +241,11 @@ class ConversationPromptSettings {
   static String? extractWindowMemory(String raw) =>
       _extractBetween(raw, windowMemoryBegin, windowMemoryEnd);
 
-  /// 档案正文的固定小标题。只有"标记后紧跟这些标题"才认定为档案块，
+  /// 档案正文的固定小标题。只要标记后的内容里"出现"这些标题就认定为档案块，
   /// 才能把未闭合的整段藏掉；否则一律当剧情正文保留，绝不吞正文。
+  /// 简星 v1.17.7：从 startsWith 收紧判断改为 contains——模型常在标记与标题
+  /// 之间多写一句"好的，这是档案："，只认开头会让整份档案漏进正文，
+  /// 违反"窗口记忆绝不能出现在正文"的硬要求。
   static const _archiveHeads = <String>[
     '【人物与关系】',
     '【关键事实】',
@@ -250,9 +253,8 @@ class ConversationPromptSettings {
   ];
 
   static bool _looksLikeArchiveBody(String rest) {
-    final trimmed = rest.trimLeft();
     for (final head in _archiveHeads) {
-      if (trimmed.startsWith(head)) return true;
+      if (rest.contains(head)) return true;
     }
     return false;
   }
