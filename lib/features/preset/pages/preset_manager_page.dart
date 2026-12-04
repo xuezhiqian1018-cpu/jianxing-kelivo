@@ -1722,32 +1722,34 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
               ),
             ),
           ),
-          // 板块顺序工具栏：撤销 / 多选 / 全部展开收起 / 新建分组。
+          // 板块顺序工具栏：说明文字独占一行，按钮另起一行（避免标题被挤成竖排）。
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
             sliver: SliverToBoxAdapter(
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Text(
-                      '板块顺序（长按手柄拖动）',
-                      style: TextStyle(fontSize: 13, color: cs.onSurface),
-                    ),
+                  Text(
+                    '板块顺序（长按手柄拖动）',
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   ),
-                  _toolChip(context, Lucide.RotateCcw, '撤销', _undo),
-                  const SizedBox(width: 6),
-                  _toolChip(context, Lucide.ListChecks, _multiSelectMode ? '退出多选' : '多选', () {
-                    setState(() {
-                      _multiSelectMode = !_multiSelectMode;
-                      if (!_multiSelectMode) _selectedIds.clear();
-                    });
-                  }),
-                  const SizedBox(width: 6),
-                  _toolChip(context, Lucide.ChevronUp, '全展', _expandAll),
-                  const SizedBox(width: 6),
-                  _toolChip(context, Lucide.ChevronDown, '全收', _collapseAll),
-                  const SizedBox(width: 6),
-                  _toolChip(context, Lucide.FolderPlus, '', () => _insertBlank(_prompts.length - 1, group: true)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _toolChip(context, Lucide.RotateCcw, '撤销', _undo),
+                      _toolChip(context, Lucide.ListChecks, _multiSelectMode ? '退出多选' : '多选', () {
+                        setState(() {
+                          _multiSelectMode = !_multiSelectMode;
+                          if (!_multiSelectMode) _selectedIds.clear();
+                        });
+                      }),
+                      _toolChip(context, Lucide.ChevronUp, '全展', _expandAll),
+                      _toolChip(context, Lucide.ChevronDown, '全收', _collapseAll),
+                      _toolChip(context, Lucide.FolderPlus, '', () => _insertBlank(_prompts.length - 1, group: true)),
+                    ],
+                  ),
                 ],
               ),
             ),
