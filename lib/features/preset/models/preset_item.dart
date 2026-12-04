@@ -10,6 +10,8 @@ class PresetPrompt {
     this.role = 'system',
     this.enabled = true,
     this.systemPrompt = false,
+    this.position = '按顺序',
+    this.note = '',
   });
 
   final String identifier;
@@ -18,6 +20,10 @@ class PresetPrompt {
   final String role;
   final bool enabled;
   final bool systemPrompt;
+  /// 简星 v1.19：注入位置二选一——「按顺序」或「历史深度」。默认按顺序。
+  final String position;
+  /// 简星 v1.19：板块备注。
+  final String note;
 
   PresetPrompt copyWith({
     String? identifier,
@@ -26,6 +32,8 @@ class PresetPrompt {
     String? role,
     bool? enabled,
     bool? systemPrompt,
+    String? position,
+    String? note,
   }) => PresetPrompt(
     identifier: identifier ?? this.identifier,
     name: name ?? this.name,
@@ -33,6 +41,8 @@ class PresetPrompt {
     role: role ?? this.role,
     enabled: enabled ?? this.enabled,
     systemPrompt: systemPrompt ?? this.systemPrompt,
+    position: position ?? this.position,
+    note: note ?? this.note,
   );
 
   Map<String, dynamic> toJson() => {
@@ -42,6 +52,8 @@ class PresetPrompt {
     'role': role,
     'enabled': enabled,
     'systemPrompt': systemPrompt,
+    'position': position,
+    'note': note,
   };
 
   factory PresetPrompt.fromJson(Map<String, dynamic> j) => PresetPrompt(
@@ -51,6 +63,8 @@ class PresetPrompt {
     role: (j['role'] ?? 'system').toString(),
     enabled: j['enabled'] is bool ? j['enabled'] as bool : true,
     systemPrompt: j['systemPrompt'] is bool ? j['systemPrompt'] as bool : false,
+    position: (j['position'] ?? '按顺序').toString(),
+    note: (j['note'] ?? '').toString(),
   );
 }
 
@@ -86,33 +100,39 @@ class PresetItem {
   final int? maxContext;
   final String rawJson;
 
+  /// 简星 v1.19：真正参与注入的条目。
+  /// - 分组标题（role=group）只是排版分隔，不进任何注入；
+  /// - 位置为「历史深度」的条目排到「按顺序」条目之后——这是位置下拉的真实作用；
+  /// - 默认全部「按顺序」时，顺序与旧版完全一致（不改用户已有预设的效果）。
+  List<PresetPrompt> get _injectablePrompts {
+    final usable = prompts
+        .where(
+          (p) =>
+              p.enabled &&
+              p.content.trim().isNotEmpty &&
+              p.role != 'group',
+        )
+        .toList();
+    final normal = usable.where((p) => p.position != '历史深度').toList();
+    final deep = usable.where((p) => p.position == '历史深度').toList();
+    return [...normal, ...deep];
+  }
+
   /// 已启用条目的正文按顺序拼起来，作为本窗口指令 / 从预设载入的内容。
-  String get combinedPrompt => prompts
-      .where((p) => p.enabled && p.content.trim().isNotEmpty)
-      .map((p) => p.content.trim())
-      .join('\n\n');
+  String get combinedPrompt =>
+      _injectablePrompts.map((p) => p.content.trim()).join('\n\n');
 
   /// 只取 system 角色的已启用条目，作为窗口 system 指令。
   /// user/assistant 板块由 [rolePreambleJson] 按角色单独注入，不进 system。
-  String get systemCombinedPrompt => prompts
-      .where(
-        (p) =>
-            p.enabled &&
-            p.content.trim().isNotEmpty &&
-            p.role == 'system',
-      )
+  String get systemCombinedPrompt => _injectablePrompts
+      .where((p) => p.role == 'system')
       .map((p) => p.content.trim())
       .join('\n\n');
 
   /// 已启用的非 system 条目，序列化为按角色注入的帧数组。
   String get rolePreambleJson => jsonEncode(
-        prompts
-            .where(
-              (p) =>
-                  p.enabled &&
-                  p.content.trim().isNotEmpty &&
-                  p.role != 'system',
-            )
+        _injectablePrompts
+            .where((p) => p.role != 'system')
             .map((p) => {
                   'role': p.role == 'assistant' ? 'assistant' : 'user',
                   'content': p.content.trim(),
