@@ -64,6 +64,8 @@ import 'latest_wins_checkpoint_writer.dart';
 import 'streaming_tool_events.dart';
 import 'stream_controller.dart' as stream_ctrl;
 import '../../../core/models/conversation_prompt_settings.dart';
+// 简星 v1.18.3 诊断：把流式每帧的正文长度写进 logs.txt，定位"正文写一半突然变思考链"。
+import '../../../core/services/network/request_logger.dart' as diag_log;
 
 final class _BarrierStreamSubscription<T> implements StreamSubscription<T> {
   _BarrierStreamSubscription(this._delegate, this._cancelWithBarrier);
@@ -2989,6 +2991,42 @@ class ChatActions {
   // Stream Chunk Handlers
   // ============================================================================
 
+  /// 简星 v1.18.3 诊断：仅在"请求日志"开关打开时写 logs.txt。
+  /// 每帧记录四个正文长度 + 原文尾部，用来定位"正文写了很长突然变思考链、
+  /// 正文整段没"到底发生在哪一层。全程 try/catch，绝不影响正常生成。
+  void _diagLogFrame(
+    stream_ctrl.StreamingState state,
+    StreamChunk chunk,
+  ) {
+    if (!diag_log.RequestLogger.enabled) return;
+    // 只记录会改变正文/思考的帧，工具/usage 帧跳过，避免刷屏。
+    final isTextFrame = chunk is TextDelta ||
+        chunk is ReasoningDelta ||
+        chunk is ReasoningStart ||
+        chunk is ReasoningEnd ||
+        chunk is AssistantRoundEnd ||
+        chunk is Finish;
+    if (!isTextFrame) return;
+    try {
+      final raw = state.fullContentRaw; // 累积原文（含 <thinking> 标签）
+      final stripped = ConversationPromptSettings.stripHiddenBlocks(raw);
+      final parsed = ThinkingTagParser.parseLegacyInlineBlocks(
+        raw,
+        includeUnclosed: true,
+      );
+      final tail = raw.length > 240 ? raw.substring(raw.length - 240) : raw;
+      diag_log.RequestLogger.logLine(
+        '[DIAG-BODY] ${chunk.runtimeType} '
+        'raw=${raw.length} strip=${stripped.length} '
+        'vis=${parsed.visibleContent.length} '
+        'think=${parsed.thinkingTexts.length} '
+        'tail=${diag_log.RequestLogger.escape(tail)}',
+      );
+    } catch (e) {
+      // 诊断失败绝不影响生成。
+    }
+  }
+
   /// Dispatch stream chunk to appropriate handler.
   Future<void> _handleStreamChunk(
     StreamChunk chunk,
@@ -3015,6 +3053,8 @@ class ChatActions {
       _historyContexts[state.messageId]?.recordUsage(chunk.usage);
     }
     state.handleChunk(chunk);
+    // 简星 v1.18.3 诊断：记录本帧四个正文长度，定位"正文写一半突然变思考链、正文全没"。
+    _diagLogFrame(state, chunk);
     switch (chunk) {
       case RetryPending() || RetryAttemptStart():
         break;
