@@ -559,12 +559,6 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
               ),
               const SizedBox(width: 4),
               IosIconButton(
-                icon: Lucide.Pencil,
-                size: 14,
-                tooltip: '编辑名称/分组',
-                onTap: () => _editMeta(i),
-              ),
-              IosIconButton(
                 icon: Lucide.Trash2,
                 size: 14,
                 color: cs.error,
@@ -1020,11 +1014,31 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   }
 
   /// 拖动排序：按手柄把条目从 oldIndex 移到 newIndex。
+  /// 多选模式下若拖的是已选中条目，则整组（所有选中条目）一起移动，未选中条目自动让位。
   /// Flutter 3.47 的 onReorderItem 传来的 newIndex 已是目标位置，无需再减一。
   void _reorderPrompt(int oldIndex, int newIndex) {
     _pushUndo();
     setState(() {
       if (oldIndex == newIndex || newIndex < 0 || newIndex >= _prompts.length) return;
+
+      final draggedId = _prompts[oldIndex].identifier;
+      // 多选整组拖动：拖动的条目在选中集合里，且选中不止一条。
+      if (_selectedIds.contains(draggedId) && _selectedIds.length > 1) {
+        // 按当前顺序取出所有选中条目。
+        final moving = _prompts.where((p) => _selectedIds.contains(p.identifier)).toList();
+        // 从原列表移除它们（从后往前，避免索引串位）。
+        final rest = _prompts.where((p) => !_selectedIds.contains(p.identifier)).toList();
+        // 插入点：以被拖条目在无选中项列表里的相对位置为基准，保证落点直观。
+        final anchorBefore = _prompts.sublist(0, newIndex)
+            .where((p) => !_selectedIds.contains(p.identifier)).length;
+        final insertAt = anchorBefore.clamp(0, rest.length);
+        _prompts
+          ..clear()
+          ..addAll(rest)
+          ..insertAll(insertAt, moving);
+        return;
+      }
+
       final item = _prompts.removeAt(oldIndex);
       _prompts.insert(newIndex, item);
     });
@@ -1311,6 +1325,8 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     required int listIndex,
   }) {
     final cs = Theme.of(context).colorScheme;
+    // 卡片描边用淡灰，不用 monochrome 主题的纯黑 outlineVariant。
+    final cardBorder = cs.outlineVariant.withValues(alpha: .10);
     final selected = _selectedIds.contains(p.identifier);
     final expanded = _expandedIds.contains(p.identifier);
 
@@ -1337,7 +1353,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
       child: Container(
         decoration: BoxDecoration(
           color: selected ? cs.surfaceContainerHighest : cs.surface,
-          border: Border.all(color: cs.outlineVariant),
+          border: Border.all(color: cardBorder),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Padding(
@@ -1378,13 +1394,13 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
                         decoration: BoxDecoration(
-                          border: Border.all(color: cs.outlineVariant),
+                          border: Border.all(color: cardBorder),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           p.name.isEmpty ? '条目' : p.name,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 11,
                             fontWeight: AppFontWeights.emphasis,
                             color: cs.onSurface,
                           ),
@@ -1399,7 +1415,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       width: 32,
                       height: 32,
                       decoration: BoxDecoration(
-                        border: Border.all(color: cs.outlineVariant),
+                        border: Border.all(color: cardBorder),
                         borderRadius: BorderRadius.circular(9),
                       ),
                       child: Icon(
@@ -1433,7 +1449,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       width: 32,
                       height: 32,
                       decoration: BoxDecoration(
-                        border: Border.all(color: cs.outlineVariant),
+                        border: Border.all(color: cardBorder),
                         borderRadius: BorderRadius.circular(9),
                       ),
                       child: Icon(Lucide.Copy, size: 15, color: cs.onSurfaceVariant),
@@ -1446,7 +1462,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       width: 32,
                       height: 32,
                       decoration: BoxDecoration(
-                        border: Border.all(color: cs.outlineVariant),
+                        border: Border.all(color: cardBorder),
                         borderRadius: BorderRadius.circular(9),
                       ),
                       child: Icon(Lucide.Ellipsis, size: 16, color: cs.onSurfaceVariant),
@@ -1467,14 +1483,17 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                         clipBehavior: Clip.antiAlias,
                         decoration: BoxDecoration(
                           color: cs.surface,
-                          border: Border.all(color: cs.outlineVariant),
+                          border: Border.all(color: cardBorder),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Text(
-                          p.content.trim().isEmpty ? '（空，点进去写正文）' : p.content.trim(),
-                          maxLines: 100,
-                          overflow: TextOverflow.clip,
-                          style: TextStyle(fontSize: 12, color: cs.onSurface, height: 1.6),
+                        // 正文可上下滑动查看，长文本不被截断；右下角斜线仍可拖动调整框高。
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.vertical,
+                          physics: const ClampingScrollPhysics(),
+                          child: Text(
+                            p.content.trim().isEmpty ? '（空，点进去写正文）' : p.content.trim(),
+                            style: TextStyle(fontSize: 12, color: cs.onSurface, height: 1.6),
+                          ),
                         ),
                       ),
                     ),
@@ -1839,24 +1858,17 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
             ),
           ),
           _bulkBar(context),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
-            sliver: SliverToBoxAdapter(
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: widget.conversationId != null && widget.conversationId!.isNotEmpty
-                      ? _saveBack
-                      : _applyToConversation,
-                  child: Text(
-                    widget.conversationId != null && widget.conversationId!.isNotEmpty
-                        ? '保存到本窗口'
-                        : '应用到本窗口',
-                  ),
+          // 仅「编辑本窗口副本」时保留底部保存按钮；普通预设编辑页按用户要求去掉「应用到本窗口」。
+          if (widget.conversationId != null && widget.conversationId!.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+              sliver: SliverToBoxAdapter(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(onPressed: _saveBack, child: const Text('保存到本窗口')),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
