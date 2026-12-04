@@ -222,11 +222,14 @@ class ConversationPromptSettings {
   }
 
   /// 从原始正文里提取被一对隐藏标记包住的内容。缺失/未闭合/空都返回 null。
+  /// v1.18.4：开始/结束标记都跳过思考链内部的字面提及，
+  /// 否则思考链里一句"更新 <<JXMEM>> 块"会被当成真档案开头，
+  /// 导致窗口记忆提取为空或被正文污染。
   static String? _extractBetween(String raw, String begin, String end) {
-    final start = raw.indexOf(begin);
+    final start = _findHiddenBegin(raw, begin);
     if (start < 0) return null;
     final bodyStart = start + begin.length;
-    final close = raw.indexOf(end, bodyStart);
+    final close = _findHiddenEnd(raw, end, bodyStart);
     if (close < 0) return null;
     final payload = raw.substring(bodyStart, close).trim();
     if (payload.isEmpty) return null;
@@ -267,11 +270,77 @@ class ConversationPromptSettings {
   /// 剧情正文一起吞掉，界面只剩思考链，用户被迫重 roll 白花钱。
   /// 现在只有"标记后明确是档案小标题"才隐藏整段（防档案泄漏到正文）；
   /// 其余情况只去掉标记本身，把后面的正文原样留下。
+  /// 简星 v1.18.4：思考链里会字面提到 <<JXMEM>> 这个词（如"并更新 <<JXMEM>> 块"），
+  /// 它不是真的隐藏块开始标记。旧逻辑 text.indexOf(begin) 命中这个伪标记，
+  /// 再从它一路找闭合，把 <content> 里的真正文整段当隐藏块剥掉 → 正文瞬间消失、
+  /// 界面跳回"正在写思考链"。这里找开始标记时跳过位于 <thinking>...</thinking>
+  /// 内部的匹配，只认思考块之外的真标记。正文本身一字不改。
+  static final _thinkOpenRe = RegExp(
+    r'<(think|thinking|thought)>|<\|channel>thought',
+    caseSensitive: false,
+  );
+  static final _thinkCloseRe = RegExp(
+    r'</(think|thinking|thought)>|<\|channel>',
+    caseSensitive: false,
+  );
+  static final _contentOpenRe = RegExp(
+    r'<(content|response|final|output)>',
+    caseSensitive: false,
+  );
+
+  /// 判断候选标记是否落在思考链内部。<content> 出现即代表思考链已结束，
+  /// 即使模型漏写 </thinking> 也不把真正文里的标记误判成思考链。
+  static bool _insideThinkingAt(
+    String text,
+    int position, {
+    required int scanFrom,
+  }) {
+    var lastOpen = -1;
+    for (final m in _thinkOpenRe.allMatches(text)) {
+      if (m.start >= position) break;
+      if (m.start < scanFrom) continue;
+      lastOpen = m.start;
+    }
+    if (lastOpen < 0) return false;
+    var lastExit = -1;
+    for (final m in _thinkCloseRe.allMatches(text)) {
+      if (m.start >= position) break;
+      if (m.start < scanFrom) continue;
+      if (m.start > lastExit) lastExit = m.start;
+    }
+    for (final m in _contentOpenRe.allMatches(text)) {
+      if (m.start >= position) break;
+      if (m.start < scanFrom) continue;
+      if (m.start > lastExit) lastExit = m.start;
+    }
+    return lastExit < lastOpen;
+  }
+
+  static int _findHiddenBegin(String text, String begin) {
+    var from = 0;
+    while (true) {
+      final found = text.indexOf(begin, from);
+      if (found < 0) return -1;
+      if (!_insideThinkingAt(text, found, scanFrom: 0)) return found;
+      from = found + begin.length;
+    }
+  }
+
+  static int _findHiddenEnd(String text, String end, int from) {
+    var cursor = from;
+    while (true) {
+      final found = text.indexOf(end, cursor);
+      if (found < 0) return -1;
+      if (!_insideThinkingAt(text, found, scanFrom: from)) return found;
+      cursor = found + end.length;
+    }
+  }
+
   static String _stripBetween(String text, String begin, String end) {
-    final start = text.indexOf(begin);
+    final start = _findHiddenBegin(text, begin);
     if (start >= 0) {
       final bodyStart = start + begin.length;
-      final close = text.indexOf(end, bodyStart);
+      final close = _findHiddenEnd(text, end, bodyStart);
       if (close >= 0) {
         final tail = text.substring(close + end.length);
         return text.substring(0, start) + tail;
