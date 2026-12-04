@@ -79,6 +79,16 @@ class ThinkingTagParser {
     final thinkingTexts = <String>[];
     final hiddenRanges = <ThinkingTagHiddenRange>[];
     var cursor = 0;
+    // 简星 v1.18.2：正文优先锁。
+    // 用户的思考链是写在正文里的 <thinking> 标签（reasoning_content 恒为 0），
+    // 界面靠本解析器把 content 切成"思考段 / 正文段"。模型有时在正文写了
+    // 很长一段之后又吐出一个 <thinking> 开标签；旧逻辑会把它当成新的思考块，
+    // 把开标签之前已经写好的整段正文归进 hiddenRanges 藏掉 —— 界面瞬间变成
+    // "正文全没、只剩思考链、转圈停住"，用户被迫重 roll 白花钱。
+    // 现在：正文一旦写过（prefix 非空），后续所有 <thinking> 一律当作普通
+    // 正文原样保留，不再创建隐藏思考块。思考链照常显示，只是"正文开始之后
+    // 不再允许新的思考块吞正文"。
+    var bodyStarted = false;
 
     while (cursor < input.length) {
       final openMatch = _nextOutside(
@@ -93,6 +103,17 @@ class ThinkingTagParser {
       }
 
       final openStart = openMatch.start;
+      // 先把开标签之前的正文写入可见缓冲。
+      final prefix = input.substring(cursor, openStart);
+      visible.write(prefix);
+      if (prefix.trim().isNotEmpty) bodyStarted = true;
+
+      // 正文已开始 → 这个开标签及其之后的内容全部按正文保留，绝不再当思考藏掉。
+      if (bodyStarted) {
+        visible.write(input.substring(openStart));
+        break;
+      }
+
       final openEnd = openMatch.end;
       final tagName = openMatch.group(1)?.toLowerCase();
       final closeTag = tagName == null ? '<channel|>' : '</$tagName>';
@@ -103,7 +124,6 @@ class ThinkingTagParser {
         protectedRanges,
       );
       final closeStart = closeMatch?.start ?? -1;
-      visible.write(input.substring(cursor, openStart));
 
       if (closeStart < 0) {
         if (!includeUnclosed) {
