@@ -253,7 +253,7 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: Text(
-                      '${item.prompts.length} 条提示词 · ${item.paramCount} 项参数',
+                      '已启用 ${item.enabledPromptCount}/${item.prompts.length} 条 · ${item.paramCount} 项参数',
                       style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                     ),
                     trailing: IconButton(
@@ -534,7 +534,10 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
               _numRow(context, '存在惩罚', _presCtrl),
               _numRow(context, '最大输出 token 数', _maxTokCtrl),
               _numRow(context, '最大上下文', _maxCtxCtrl),
-              _sectionTitle(context, '提示词条目'),
+              _sectionTitle(
+                context,
+                '提示词条目（已启用 ${_prompts.where((p) => p.enabled).length}/${_prompts.length}）',
+              ),
             ]),
           ),
           SliverPadding(
