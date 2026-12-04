@@ -12,6 +12,8 @@ import '../../../core/services/api/stream/stream_chunk.dart';
 import '../../../core/services/api/stream/stream_chunk_handler.dart';
 import 'assistant_part_snapshots.dart';
 import '../../../core/services/api/stream/stream_text_buffer.dart';
+// 简星 v1.18.3 诊断：记录平滑层 target/visible 长度，定位正文显示回退。
+import '../../../core/services/network/request_logger.dart' as diag_log;
 import '../../chat/widgets/chat_message_widget.dart';
 import '../../chat/utils/tool_event_deduplication.dart';
 import '../../../utils/markdown_media_sanitizer.dart';
@@ -544,6 +546,16 @@ class StreamController {
     if (builder == null || !state.contentDirty) return;
     state.contentDirty = false;
     state.targetContent = builder();
+    // 简星 v1.18.3 诊断：记录平滑层的目标正文 vs 当前已显示正文长度。
+    if (diag_log.RequestLogger.enabled) {
+      try {
+        diag_log.RequestLogger.logLine(
+          '[DIAG-SMOOTH] target=${state.targetContent.length} '
+          'visible=${state.visibleContent.length} '
+          'isPrefix=${state.targetContent.startsWith(state.visibleContent)}',
+        );
+      } catch (_) {}
+    }
   }
 
   void _flushSmoothStreamTick(String messageId) {
@@ -2011,6 +2023,25 @@ class _StreamSmoothState {
   }) {
     if (targetContent == visibleContent) return null;
     if (!targetContent.startsWith(visibleContent)) {
+      // 简星 v1.18.3 诊断：非前缀跳变 = 正文瞬间缩短/改写的唯一路径。
+      // 正文写一半突然"只剩思考链"若发生在这里，这条日志会抓到跳变前后全文。
+      if (diag_log.RequestLogger.enabled) {
+        try {
+          diag_log.RequestLogger.logLine(
+            '[DIAG-JUMP] ${visibleContent.length}->${targetContent.length} '
+            'oldTail=${diag_log.RequestLogger.escape(
+              visibleContent.length > 120
+                  ? visibleContent.substring(visibleContent.length - 120)
+                  : visibleContent,
+            )} '
+            'newTail=${diag_log.RequestLogger.escape(
+              targetContent.length > 120
+                  ? targetContent.substring(targetContent.length - 120)
+                  : targetContent,
+            )}',
+          );
+        } catch (_) {}
+      }
       visibleContent = targetContent;
       _recentPickCounts.clear();
       _lastPickCount = 0;
@@ -2037,6 +2068,19 @@ class _StreamSmoothState {
 
   String? flushTargetContent() {
     if (targetContent == visibleContent) return null;
+    // 简星 v1.18.3 诊断：flush 也会强制同步 target，记录是否缩短。
+    if (diag_log.RequestLogger.enabled && targetContent.length < visibleContent.length) {
+      try {
+        diag_log.RequestLogger.logLine(
+          '[DIAG-FLUSH-SHRINK] ${visibleContent.length}->${targetContent.length} '
+          'oldTail=${diag_log.RequestLogger.escape(
+            visibleContent.length > 120
+                ? visibleContent.substring(visibleContent.length - 120)
+                : visibleContent,
+          )}',
+        );
+      } catch (_) {}
+    }
     visibleContent = targetContent;
     _recentPickCounts.clear();
     _lastPickCount = 0;
