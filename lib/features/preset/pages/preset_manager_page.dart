@@ -598,11 +598,19 @@ class PresetDetailPage extends StatefulWidget {
 class _PresetDetailPageState extends State<PresetDetailPage> {
   late String _name = widget.preset.name;
   late List<PresetPrompt> _prompts = List<PresetPrompt>.from(widget.preset.prompts);
-  /// 简星 v1.18.7：条目搜索（名称 + 正文实时过滤）。
+  /// 简星 v1.18.7：条目搜索（名称 + 正文 + 备注实时过滤）。
   String _search = '';
   final _searchCtrl = TextEditingController();
   /// 多选：记录选中条目的 identifier（不用索引，增删排序后仍稳定）。
   final Set<String> _selectedIds = <String>{};
+  /// 简星 v1.19：多级选中模式（点「多选（从这条开始）」进入）。
+  bool _multiSelectMode = false;
+  /// 简星 v1.19：当前展开正文框的条目 identifier 集合（可多条同时展开）。
+  final Set<String> _expandedIds = <String>{};
+  /// 简星 v1.19：撤销栈——保存每次改动前的整份条目快照（最多 40 步）。
+  final List<List<PresetPrompt>> _undoStack = <List<PresetPrompt>>[];
+  /// 简星 v1.19：参数区是否展开（「生成参数（空 = 跟随全局）」一行点开）。
+  bool _paramsExpanded = false;
   late final _tempCtrl = TextEditingController(text: _s(widget.preset.temperature));
   late final _topPCtrl = TextEditingController(text: _s(widget.preset.topP));
   late final _topKCtrl = TextEditingController(text: _s(widget.preset.topK));
@@ -626,6 +634,313 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     _maxTokCtrl.dispose();
     _maxCtxCtrl.dispose();
     super.dispose();
+  }
+
+  // ——— 简星 v1.19：卡片式编辑页的真实功能 ———
+
+  /// 改动前压栈，供「撤销」回退（保留 40 步）。
+  void _pushUndo() {
+    _undoStack.add(List<PresetPrompt>.from(_prompts));
+    if (_undoStack.length > 40) _undoStack.removeAt(0);
+  }
+
+  /// 撤销上一步：恢复最近一次改动前的整份条目。
+  void _undo() {
+    if (_undoStack.isEmpty) {
+      _toast('没有可撤销的操作');
+      return;
+    }
+    setState(() => _prompts = _undoStack.removeLast());
+  }
+
+  /// 展开/收起某条正文框。
+  void _toggleExpand(String identifier) {
+    setState(() {
+      if (_expandedIds.contains(identifier)) {
+        _expandedIds.remove(identifier);
+      } else {
+        _expandedIds.add(identifier);
+      }
+    });
+  }
+
+  void _expandAll() {
+    setState(() => _expandedIds.addAll(_prompts.map((p) => p.identifier)));
+  }
+
+  void _collapseAll() {
+    setState(() => _expandedIds.clear());
+  }
+
+  /// 复制条目成「（副本）」，插在其下方。
+  void _duplicatePrompt(int index) {
+    _pushUndo();
+    setState(() {
+      final src = _prompts[index];
+      final copy = src.copyWith(
+        identifier: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+        name: '${src.name}（副本）',
+      );
+      _prompts.insert(index + 1, copy);
+    });
+    _toast('已生成副本');
+  }
+
+  /// 在指定位置下方插入空白板块（分组用 role=group，正文不进注入）。
+  void _insertBlank(int index, {bool group = false}) {
+    _pushUndo();
+    final id = 'custom_${DateTime.now().microsecondsSinceEpoch}';
+    final blank = PresetPrompt(
+      identifier: id,
+      name: group ? '新分组' : '新板块',
+      content: '',
+      role: group ? 'group' : 'system',
+      enabled: true,
+    );
+    setState(() {
+      _prompts.insert(index + 1, blank);
+      _expandedIds.add(id);
+    });
+  }
+
+  /// 末尾新增板块（底部虚线「新增板块」按钮）。
+  void _appendBlank() => _insertBlank(_prompts.length - 1);
+
+  /// 写备注：改某条的 note。
+  Future<void> _editNote(int index) async {
+    final ctrl = TextEditingController(text: _prompts[index].note);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('写备注'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(hintText: '给这个板块写点备注'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      _pushUndo();
+      setState(() {
+        _prompts[index] = _prompts[index].copyWith(note: ctrl.text.trim());
+      });
+    }
+  }
+
+  /// 位置下拉：按顺序 / 历史深度 二选一。
+  Future<void> _pickPosition(int index) async {
+    final p = _prompts[index];
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('位置'),
+        children: ['按顺序', '历史深度'].map((opt) {
+          final on = p.position == opt;
+          return SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, opt),
+            child: Row(
+              children: [
+                Text(opt, style: const TextStyle(fontSize: 15)),
+                const Spacer(),
+                if (on)
+                  Icon(Icons.radio_button_checked, size: 18, color: Theme.of(ctx).colorScheme.primary)
+                else
+                  Icon(Icons.radio_button_unchecked, size: 18, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+    if (picked != null && picked != p.position && mounted) {
+      _pushUndo();
+      setState(() => _prompts[index] = p.copyWith(position: picked));
+    }
+  }
+
+  /// 角色下拉：system / user / assistant 三选一。
+  Future<void> _pickRole(int index) async {
+    final p = _prompts[index];
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('角色'),
+        children: ['system', 'user', 'assistant'].map((opt) {
+          final on = p.role == opt;
+          return SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, opt),
+            child: Row(
+              children: [
+                Text(opt, style: const TextStyle(fontSize: 15)),
+                const Spacer(),
+                if (on)
+                  Icon(Icons.radio_button_checked, size: 18, color: Theme.of(ctx).colorScheme.primary)
+                else
+                  Icon(Icons.radio_button_unchecked, size: 18, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+    if (picked != null && picked != p.role && mounted) {
+      _pushUndo();
+      setState(() => _prompts[index] = p.copyWith(
+        role: picked,
+        systemPrompt: picked == 'system',
+      ));
+    }
+  }
+
+  /// 卡片「…」菜单：多选（从这条开始）/在下方新建空白板块/在下方新建分组/写备注/删除。
+  Future<void> _showCardMenu(int index) async {
+    final cs = Theme.of(context).colorScheme;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _sheetAction(ctx, Lucide.ListChecks, '多选（从这条开始）', 'multi'),
+            _sheetAction(ctx, Lucide.Plus, '在下方新建空白板块', 'blank'),
+            _sheetAction(ctx, Lucide.FolderPlus, '在下方新建分组', 'group'),
+            _sheetAction(ctx, Lucide.FileText, '写备注', 'note'),
+            _sheetAction(
+              ctx, Lucide.Trash2, '删除', 'delete',
+              color: cs.error,
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'multi':
+        setState(() {
+          _multiSelectMode = true;
+          _selectedIds.addAll(_prompts.skip(index).map((p) => p.identifier));
+        });
+        break;
+      case 'blank':
+        _insertBlank(index);
+        break;
+      case 'group':
+        _insertBlank(index, group: true);
+        break;
+      case 'note':
+        _editNote(index);
+        break;
+      case 'delete':
+        _pushUndo();
+        setState(() => _prompts.removeAt(index));
+        break;
+    }
+  }
+
+  /// 导出板块弹窗：全选/全不选 + 勾选列表 + 底部导出。
+  Future<void> _showExportDialog() async {
+    final picked = <String>{};
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Row(
+              children: [
+                const Expanded(child: Text('选择要导出的板块/正则')),
+                IconButton(
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => Navigator.pop(ctx, false),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text('板块（${picked.length}/${_prompts.length}）',
+                          style: const TextStyle(fontSize: 13)),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: () => setDlg(() {
+                          if (picked.length == _prompts.length) {
+                            picked.clear();
+                          } else {
+                            picked.addAll(_prompts.map((p) => p.identifier));
+                          }
+                        }),
+                        child: const Text('全选/全不选'),
+                      ),
+                    ],
+                  ),
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: _prompts.length,
+                      itemBuilder: (_, i) {
+                        final p = _prompts[i];
+                        final on = picked.contains(p.identifier);
+                        return CheckboxListTile(
+                          dense: true,
+                          value: on,
+                          title: Text(
+                            p.name.isEmpty ? '条目' : p.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          secondary: p.note.trim().isEmpty
+                              ? null
+                              : const Text('备注', style: TextStyle(fontSize: 10)),
+                          onChanged: (v) => setDlg(() {
+                            if (v == true) {
+                              picked.add(p.identifier);
+                            } else {
+                              picked.remove(p.identifier);
+                            }
+                          }),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, picked.isNotEmpty),
+                child: const Text('导出'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked.isEmpty || !mounted) return;
+    final selected = _prompts
+        .where((p) => picked.contains(p.identifier))
+        .map((p) => p.toJson())
+        .toList();
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/简星板块-${DateTime.now().millisecondsSinceEpoch}.json');
+      await file.writeAsString(jsonEncode(selected));
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+      _toast('已导出 ${selected.length} 个板块');
+    } catch (e) {
+      _toast('导出失败：$e');
+    }
   }
 
   PresetItem _buildPreset() => PresetItem(
@@ -686,6 +1001,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
       ),
     );
     if (result == null || !mounted) return;
+    _pushUndo();
     setState(() {
       if (result.deleted) {
         _prompts.removeAt(index);
@@ -704,6 +1020,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   /// 拖动排序：按手柄把条目从 oldIndex 移到 newIndex。
   /// Flutter 3.47 的 onReorderItem 传来的 newIndex 已是目标位置，无需再减一。
   void _reorderPrompt(int oldIndex, int newIndex) {
+    _pushUndo();
     setState(() {
       if (oldIndex == newIndex || newIndex < 0 || newIndex >= _prompts.length) return;
       final item = _prompts.removeAt(oldIndex);
@@ -719,7 +1036,8 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
         .where(
           (p) =>
               p.name.toLowerCase().contains(q) ||
-              p.content.toLowerCase().contains(q),
+              p.content.toLowerCase().contains(q) ||
+              p.note.toLowerCase().contains(q),
         )
         .toList();
   }
@@ -748,6 +1066,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
 
   /// 把选中条目作为一整组移动：置顶/置底，或整体上下移一位。
   void _moveSelected(String op) {
+    _pushUndo();
     setState(() {
       final sel = _prompts.where((p) => _selectedIds.contains(p.identifier)).toList();
       if (sel.isEmpty) return;
@@ -844,6 +1163,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
         _toast('没有可导入的板块');
         return;
       }
+      _pushUndo();
       setState(() => _prompts = next);
       _toast('已追加 $added 个板块');
     } catch (e) {
@@ -869,6 +1189,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
       ),
     );
     if (ok == true && mounted) {
+      _pushUndo();
       setState(() => _prompts.add(PresetPrompt(
         identifier: 'custom_${DateTime.now().microsecondsSinceEpoch}',
         name: nameCtrl.text.trim().isEmpty ? '新条目' : nameCtrl.text.trim(),
@@ -941,6 +1262,45 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
 
   /// 简星 v1.18.7：单个条目行（勾选框 + 拖动手柄 + 名称/正文 + 小开关）。
   /// [listIndex] 为可见列表索引（拖拽用），[realIndex] 为 _prompts 真实索引（编辑/开关用）。
+  Widget _sheetAction(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value, {
+    Color? color,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final tint = color ?? cs.onSurface;
+    return ListTile(
+      leading: Icon(icon, size: 20, color: tint),
+      title: Text(label, style: TextStyle(fontSize: 14, color: tint)),
+      onTap: () => Navigator.pop(context, value),
+    );
+  }
+
+  Widget _pillButton(BuildContext context, String label, VoidCallback onTap) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          border: Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: TextStyle(fontSize: 12, color: cs.onSurface)),
+            const SizedBox(width: 4),
+            Icon(Lucide.ChevronDown, size: 12, color: cs.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _promptTile(
     BuildContext context,
     PresetPrompt p,
@@ -950,58 +1310,77 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   }) {
     final cs = Theme.of(context).colorScheme;
     final selected = _selectedIds.contains(p.identifier);
-    final checkbox = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _toggleSelect(p.identifier),
-      child: Padding(
-        padding: const EdgeInsets.only(right: 2),
-        child: Icon(
-          selected ? Lucide.CheckSquare : Lucide.Square,
-          size: 16,
-          color: selected ? cs.primary : cs.onSurfaceVariant,
-        ),
-      ),
-    );
+    final expanded = _expandedIds.contains(p.identifier);
+
     final grip = draggable
         ? ReorderableDragStartListener(
             index: listIndex,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Icon(Lucide.GripVertical, size: 12, color: cs.onSurfaceVariant),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Icon(Lucide.GripVertical, size: 14, color: cs.onSurfaceVariant),
             ),
           )
         : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Icon(
               Lucide.GripVertical,
-              size: 12,
+              size: 14,
               color: cs.onSurfaceVariant.withValues(alpha: .4),
             ),
           );
+
     return Padding(
       key: ValueKey('preset-prompt-${p.identifier}'),
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: IosCardPress(
-        baseColor: selected ? cs.surfaceContainerHighest : cs.surface,
-        borderRadius: BorderRadius.circular(10),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        onTap: () => _editPrompt(realIndex),
-        child: Row(
-          children: [
-            checkbox,
-            grip,
-            const SizedBox(width: 2),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Container(
+        decoration: BoxDecoration(
+          color: selected ? cs.surfaceContainerHighest : cs.surface,
+          border: Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
+                  if (_multiSelectMode)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _toggleSelect(p.identifier),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          selected ? Lucide.CheckSquare : Lucide.Square,
+                          size: 16,
+                          color: selected ? cs.primary : cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  grip,
+                  const SizedBox(width: 2),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.enabled ? cs.primary : cs.outlineVariant,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => _editPrompt(realIndex),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: cs.outlineVariant),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                         child: Text(
                           p.name.isEmpty ? '条目' : p.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: AppFontWeights.emphasis,
@@ -1009,48 +1388,141 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: cs.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          p.role == 'assistant'
-                              ? 'assistant'
-                              : (p.role == 'user' ? 'user' : 'system'),
-                          style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () => _toggleExpand(p.identifier),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: cs.outlineVariant),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(
+                        expanded ? Lucide.ChevronDown : Lucide.ChevronRight,
+                        size: 16,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 38,
+                    height: 22,
+                    child: Center(
+                      child: Transform.scale(
+                        scale: 0.62,
+                        child: Switch(
+                          value: p.enabled,
+                          onChanged: (v) {
+                            _pushUndo();
+                            setState(() => _prompts[realIndex] = p.copyWith(enabled: v));
+                          },
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    p.content.trim().isEmpty ? '（空，点进去写）' : p.content.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () => _duplicatePrompt(realIndex),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: cs.outlineVariant),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(Lucide.Copy, size: 15, color: cs.onSurfaceVariant),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  GestureDetector(
+                    onTap: () => _showCardMenu(realIndex),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        border: Border.all(color: cs.outlineVariant),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(Lucide.Ellipsis, size: 16, color: cs.onSurfaceVariant),
+                    ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 36,
-              height: 22,
-              child: Center(
-                child: Transform.scale(
-                  scale: 0.62,
-                  child: Switch(
-                    value: p.enabled,
-                    onChanged: (v) =>
-                        setState(() => _prompts[realIndex] = p.copyWith(enabled: v)),
-                  ),
+              if (expanded) ...[
+                const SizedBox(height: 10),
+                Stack(
+                  children: [
+                    GestureDetector(
+                      onTap: () => _editPrompt(realIndex),
+                      child: Container(
+                        width: double.infinity,
+                        constraints: const BoxConstraints(minHeight: 96),
+                        padding: const EdgeInsets.fromLTRB(11, 10, 22, 14),
+                        decoration: BoxDecoration(
+                          color: cs.surface,
+                          border: Border.all(color: cs.outlineVariant),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          p.content.trim().isEmpty ? '（空，点进去写正文）' : p.content.trim(),
+                          maxLines: 6,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: cs.onSurface, height: 1.6),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 3,
+                      bottom: 3,
+                      child: CustomPaint(
+                        size: const Size(12, 12),
+                        painter: _ResizeGripPainter(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('角色', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                        const SizedBox(width: 8),
+                        _pillButton(
+                          context,
+                          p.role == 'group' ? '分组' : p.role,
+                          () => _pickRole(realIndex),
+                        ),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('位置', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                        const SizedBox(width: 8),
+                        _pillButton(context, p.position, () => _pickPosition(realIndex)),
+                      ],
+                    ),
+                  ],
+                ),
+                if (p.note.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '备注：${p.note}',
+                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -1132,34 +1604,128 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
             icon: Icon(Lucide.Pencil, size: 18, color: cs.onSurfaceVariant),
             onPressed: _rename,
           ),
-          TextButton(onPressed: _saveBack, child: const Text('保存')),
+          TextButton(onPressed: _saveBack, child: const Text('完成')),
         ],
       ),
       body: CustomScrollView(
         slivers: [
+          // 生成参数（空 = 跟随全局）——点开折叠采样参数。
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  GestureDetector(
+                    onTap: () => setState(() => _paramsExpanded = !_paramsExpanded),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                      decoration: BoxDecoration(
+                        color: cs.surface,
+                        border: Border.all(color: cs.outlineVariant),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Lucide.SlidersHorizontal, size: 17, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '生成参数（空 = 跟随全局）',
+                              style: TextStyle(fontSize: 14, color: cs.onSurface),
+                            ),
+                          ),
+                          Icon(
+                            _paramsExpanded ? Lucide.ChevronDown : Lucide.ChevronRight,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_paramsExpanded) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: cs.surface,
+                        border: Border.all(color: cs.outlineVariant),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        children: [
+                          _numRow(context, '温度', _tempCtrl),
+                          _numRow(context, 'Top P', _topPCtrl),
+                          _numRow(context, 'Top K', _topKCtrl),
+                          _numRow(context, '重复惩罚', _repCtrl),
+                          _numRow(context, '频率惩罚', _freqCtrl),
+                          _numRow(context, '存在惩罚', _presCtrl),
+                          _numRow(context, '最大输出 token 数', _maxTokCtrl),
+                          _numRow(context, '最大上下文', _maxCtxCtrl),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          // 导出板块/正则 + 导入板块/正则。
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
-            sliver: SliverList.list(children: [
-              _sectionTitle(context, '采样参数'),
-              _numRow(context, '温度', _tempCtrl),
-              _numRow(context, 'Top P', _topPCtrl),
-              _numRow(context, 'Top K', _topKCtrl),
-              _numRow(context, '重复惩罚', _repCtrl),
-              _numRow(context, '频率惩罚', _freqCtrl),
-              _numRow(context, '存在惩罚', _presCtrl),
-              _numRow(context, '最大输出 token 数', _maxTokCtrl),
-              _numRow(context, '最大上下文', _maxCtxCtrl),
-              _sectionTitle(
-                context,
-                '提示词条目（已启用 ${_prompts.where((p) => p.enabled).length}/${_prompts.length}）',
+            sliver: SliverToBoxAdapter(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _miniButton(context, '导出板块/正则', _showExportDialog),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _miniButton(context, '导入板块/正则', _importPrompts),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
-              // 简星 v1.18.7：条目搜索（名称 + 正文），实时过滤。
-              TextField(
+            ),
+          ),
+          // 板块顺序工具栏：撤销 / 多选 / 全部展开收起 / 新建分组。
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            sliver: SliverToBoxAdapter(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '板块顺序（长按手柄拖动）',
+                      style: TextStyle(fontSize: 13, color: cs.onSurface),
+                    ),
+                  ),
+                  _toolChip(context, Lucide.RotateCcw, '撤销', _undo),
+                  const SizedBox(width: 6),
+                  _toolChip(context, Lucide.ListChecks, _multiSelectMode ? '退出多选' : '多选', () {
+                    setState(() {
+                      _multiSelectMode = !_multiSelectMode;
+                      if (!_multiSelectMode) _selectedIds.clear();
+                    });
+                  }),
+                  const SizedBox(width: 6),
+                  _toolChip(context, Lucide.ChevronUp, '全展', _expandAll),
+                  const SizedBox(width: 6),
+                  _toolChip(context, Lucide.ChevronDown, '全收', _collapseAll),
+                  const SizedBox(width: 6),
+                  _toolChip(context, Lucide.FolderPlus, '', () => _insertBlank(_prompts.length - 1, group: true)),
+                ],
+              ),
+            ),
+          ),
+          // 搜索框：名字 / 内容 / 备注。
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+            sliver: SliverToBoxAdapter(
+              child: TextField(
                 controller: _searchCtrl,
                 onChanged: (v) => setState(() => _search = v),
                 decoration: InputDecoration(
-                  hintText: '搜索条目（名称 + 正文）',
+                  hintText: '搜索板块名字 / 内容 / 备注',
                   hintStyle: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
                   prefixIcon: Icon(Lucide.Search, size: 15, color: cs.onSurfaceVariant),
                   isDense: true,
@@ -1173,7 +1739,16 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                 ),
                 style: TextStyle(fontSize: 13, color: cs.onSurface),
               ),
-            ]),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                '板块（已启用 ${_prompts.where((p) => p.enabled).length}/${_prompts.length}）',
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+              ),
+            ),
           ),
           // 搜索时禁用拖拽（过滤后索引与真实索引不一致，用普通列表避免错位）。
           if (_search.trim().isEmpty)
@@ -1200,7 +1775,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                         padding: const EdgeInsets.symmetric(vertical: 24),
                         child: Center(
                           child: Text(
-                            '没有匹配的条目',
+                            '没有匹配的板块',
                             style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                           ),
                         ),
@@ -1223,29 +1798,35 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       },
                     ),
             ),
+          // 最底部「新增板块」虚线按钮。
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+            sliver: SliverToBoxAdapter(
+              child: GestureDetector(
+                onTap: _appendBlank,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: cs.outlineVariant),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Lucide.Plus, size: 16, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 7),
+                      Text('新增板块', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
           _bulkBar(context),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
-            sliver: SliverList.list(children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _addPrompt,
-                  icon: Icon(Lucide.Plus, size: 15, color: cs.onSurfaceVariant),
-                  label: Text('新增条目', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _importPrompts,
-                  icon: Icon(Lucide.Import, size: 15, color: cs.onSurfaceVariant),
-                  label: Text('导入条目', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
+            sliver: SliverToBoxAdapter(
+              child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: widget.conversationId != null && widget.conversationId!.isNotEmpty
@@ -1258,9 +1839,34 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                   ),
                 ),
               ),
-            ]),
+            ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _toolChip(BuildContext context, IconData icon, String label, VoidCallback onTap) {
+    final cs = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          border: Border.all(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: cs.onSurfaceVariant),
+            if (label.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Text(label, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -1439,3 +2045,32 @@ class _PromptTextPageState extends State<_PromptTextPage> {
     );
   }
 }
+
+/// 简星 v1.19：卡片正文框右下角的拖动调整大小手柄——两条斜线，一长一短，无底色块。
+class _ResizeGripPainter extends CustomPainter {
+  const _ResizeGripPainter({required this.color});
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(size.width * 0.10, size.height * 0.90),
+      Offset(size.width * 0.90, size.height * 0.10),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(size.width * 0.45, size.height * 0.90),
+      Offset(size.width * 0.95, size.height * 0.40),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ResizeGripPainter oldDelegate) => false;
+}
+
