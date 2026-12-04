@@ -223,6 +223,9 @@ class MainActivity : FlutterActivity() {
     private fun applyIconSkin(skin: String) {
         val pm = applicationContext.packageManager
         val pkg = applicationContext.packageName
+        // 简星修复：activity-alias 的类名在 namespace(com.psyche.kelivo) 下，
+        // 不是 applicationId(com.jianxing.app)。用 MainActivity 所在包名拼，否则 ComponentName 错误，切了没反应。
+        val aliasPkg = MainActivity::class.java.getPackage()?.name ?: pkg
         val names = mapOf(
             "pink" to "IconAlias_Pink",
             "blue" to "IconAlias_Blue",
@@ -237,7 +240,7 @@ class MainActivity : FlutterActivity() {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             try {
                 pm.setComponentEnabledSetting(
-                    ComponentName(pkg, "$pkg.$alias"),
+                    ComponentName(pkg, "$aliasPkg.$alias"),
                     state,
                     PackageManager.DONT_KILL_APP
                 )
