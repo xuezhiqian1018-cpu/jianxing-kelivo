@@ -607,6 +607,8 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   bool _multiSelectMode = false;
   /// 简星 v1.19：当前展开正文框的条目 identifier 集合（可多条同时展开）。
   final Set<String> _expandedIds = <String>{};
+  /// 简星 v1.19：每条正文框自定义高度（拖右下角斜线调整），key=identifier。
+  final Map<String, double> _bodyHeights = <String, double>{};
   /// 简星 v1.19：撤销栈——保存每次改动前的整份条目快照（最多 40 步）。
   final List<List<PresetPrompt>> _undoStack = <List<PresetPrompt>>[];
   /// 简星 v1.19：参数区是否展开（「生成参数（空 = 跟随全局）」一行点开）。
@@ -1460,8 +1462,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       onTap: () => _editPrompt(realIndex),
                       child: Container(
                         width: double.infinity,
-                        constraints: const BoxConstraints(minHeight: 96),
+                        height: _bodyHeights[p.identifier] ?? 96,
                         padding: const EdgeInsets.fromLTRB(11, 10, 22, 14),
+                        clipBehavior: Clip.antiAlias,
                         decoration: BoxDecoration(
                           color: cs.surface,
                           border: Border.all(color: cs.outlineVariant),
@@ -1469,18 +1472,31 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                         ),
                         child: Text(
                           p.content.trim().isEmpty ? '（空，点进去写正文）' : p.content.trim(),
-                          maxLines: 6,
-                          overflow: TextOverflow.ellipsis,
+                          maxLines: 100,
+                          overflow: TextOverflow.clip,
                           style: TextStyle(fontSize: 12, color: cs.onSurface, height: 1.6),
                         ),
                       ),
                     ),
                     Positioned(
-                      right: 3,
-                      bottom: 3,
-                      child: CustomPaint(
-                        size: const Size(12, 12),
-                        painter: _ResizeGripPainter(color: cs.onSurfaceVariant),
+                      right: 0,
+                      bottom: 0,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onVerticalDragUpdate: (d) {
+                          setState(() {
+                            final cur = _bodyHeights[p.identifier] ?? 96;
+                            final next = (cur + d.delta.dy).clamp(64.0, 360.0).toDouble();
+                            _bodyHeights[p.identifier] = next;
+                          });
+                        },
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CustomPaint(
+                            painter: _ResizeGripPainter(color: cs.onSurfaceVariant),
+                          ),
+                        ),
                       ),
                     ),
                   ],
