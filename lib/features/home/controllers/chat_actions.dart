@@ -2992,8 +2992,8 @@ class ChatActions {
   // ============================================================================
 
   /// 简星 v1.18.3 诊断：仅在"请求日志"开关打开时写 logs.txt。
-  /// 每帧记录四个正文长度 + 原文尾部，用来定位"正文写了很长突然变思考链、
-  /// 正文整段没"到底发生在哪一层。全程 try/catch，绝不影响正常生成。
+  /// 每帧只记录四个正文长度数字，用来定位"正文写了很长突然变思考链、
+  /// 正文整段没"到底发生在哪一层。不记录任何聊天正文；全程 try/catch，绝不影响正常生成。
   void _diagLogFrame(
     stream_ctrl.StreamingState state,
     StreamChunk chunk,
@@ -3014,13 +3014,11 @@ class ChatActions {
         raw,
         includeUnclosed: true,
       );
-      final tail = raw.length > 240 ? raw.substring(raw.length - 240) : raw;
       diag_log.RequestLogger.logLine(
-        '[DIAG-BODY] ${chunk.runtimeType} '
+        '[DIAG-BODY] '
         'raw=${raw.length} strip=${stripped.length} '
         'vis=${parsed.visibleContent.length} '
-        'think=${parsed.thinkingTexts.length} '
-        'tail=${diag_log.RequestLogger.escape(tail)}',
+        'think=${parsed.thinkingTexts.length}',
       );
     } catch (e) {
       // 诊断失败绝不影响生成。
