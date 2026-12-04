@@ -1504,6 +1504,13 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
   List<TimelineToolRef> _timelineTools = const [];
   final _timelineToolRefs = Expando<TimelineToolRef>();
 
+  // 简星 v1.18.2：正文锁存。同一条流式消息生成期间，正文一旦写出就只增不减。
+  // 任何路径（解析重算/上游异常结束帧/时间线重投影）让可见正文变短或清零时，
+  // 显示层用本轮已写出的峰值正文兜底，绝不让已花钱生成的正文整段消失、
+  // 退回"正在思考"转圈。键为消息 id：换消息/重 roll/切会话自动隔离，
+  // 流式结束后（isStreaming=false）该条锁存不再参与显示。
+  final Map<String, String> _visibleBodyLatch = <String, String>{};
+
   @override
   void initState() {
     super.initState();
@@ -1618,6 +1625,22 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
       _reasoningTimer?.cancel();
       _reasoningTimer = null;
     }
+  }
+
+  /// 简星 v1.18.2：正文锁存。流式期间正文只增不减；一旦某帧解析/上游异常
+  /// 让可见正文比本轮峰值短（尤其是清零 → 退回"正在思考"转圈），用峰值兜底。
+  /// 非流式时清除该条锁存，保证编辑/重 roll/切会话显示的是真实落库内容。
+  String _latchedVisibleBody(String messageId, String current) {
+    if (!widget.message.isStreaming) {
+      _visibleBodyLatch.remove(messageId);
+      return current;
+    }
+    final peak = _visibleBodyLatch[messageId];
+    if (peak == null || current.length > peak.length) {
+      if (current.isNotEmpty) _visibleBodyLatch[messageId] = current;
+      return current;
+    }
+    return peak.isEmpty ? current : peak;
   }
 
   ThinkingTagParseResult _legacyInlineThinkingFor(ChatMessageWidget widget) {
@@ -3442,8 +3465,13 @@ class _ChatMessageWidgetState extends State<ChatMessageWidget> {
     );
     // 简星 v1.17：旧消息/未闭合模型输出里可能残留 <<JXMEM>>/<<JXCFG>>，
     // 显示前再剥一次，保证隐藏档案绝不出现在正文。
-    final visualContent = ConversationPromptSettings.stripHiddenBlocks(
+    final rawVisualContent = ConversationPromptSettings.stripHiddenBlocks(
       mappedVisual.text,
+    );
+    // 简星 v1.18.2：流式期间正文锁存，防止已写正文被异常清零退回"正在思考"。
+    final visualContent = _latchedVisibleBody(
+      widget.message.id,
+      rawVisualContent,
     );
     final visualTranslation = widget.message.translation != null
         ? _applyVisualAssistantRegexes(
