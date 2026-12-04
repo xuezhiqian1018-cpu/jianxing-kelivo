@@ -546,13 +546,13 @@ class StreamController {
     if (builder == null || !state.contentDirty) return;
     state.contentDirty = false;
     state.targetContent = builder();
-    // 简星 v1.18.3 诊断：记录平滑层的目标正文 vs 当前已显示正文长度。
+    // 简星 v1.18.4 诊断：只记长度数字，不记录任何聊天正文。
     if (diag_log.RequestLogger.enabled) {
       try {
         diag_log.RequestLogger.logLine(
           '[DIAG-SMOOTH] target=${state.targetContent.length} '
           'visible=${state.visibleContent.length} '
-          'isPrefix=${state.targetContent.startsWith(state.visibleContent)}',
+          'prefix=${state.targetContent.startsWith(state.visibleContent) ? 1 : 0}',
         );
       } catch (_) {}
     }
@@ -2023,22 +2023,12 @@ class _StreamSmoothState {
   }) {
     if (targetContent == visibleContent) return null;
     if (!targetContent.startsWith(visibleContent)) {
-      // 简星 v1.18.3 诊断：非前缀跳变 = 正文瞬间缩短/改写的唯一路径。
-      // 正文写一半突然"只剩思考链"若发生在这里，这条日志会抓到跳变前后全文。
+      // 简星 v1.18.4 诊断：非前缀跳变 = 正文瞬间缩短/改写的唯一路径。
+      // 只记跳变前后长度数字，不记录任何聊天正文。
       if (diag_log.RequestLogger.enabled) {
         try {
           diag_log.RequestLogger.logLine(
-            '[DIAG-JUMP] ${visibleContent.length}->${targetContent.length} '
-            'oldTail=${diag_log.RequestLogger.escape(
-              visibleContent.length > 120
-                  ? visibleContent.substring(visibleContent.length - 120)
-                  : visibleContent,
-            )} '
-            'newTail=${diag_log.RequestLogger.escape(
-              targetContent.length > 120
-                  ? targetContent.substring(targetContent.length - 120)
-                  : targetContent,
-            )}',
+            '[DIAG-JUMP] ${visibleContent.length}->${targetContent.length}',
           );
         } catch (_) {}
       }
@@ -2068,16 +2058,12 @@ class _StreamSmoothState {
 
   String? flushTargetContent() {
     if (targetContent == visibleContent) return null;
-    // 简星 v1.18.3 诊断：flush 也会强制同步 target，记录是否缩短。
-    if (diag_log.RequestLogger.enabled && targetContent.length < visibleContent.length) {
+    // 简星 v1.18.4 诊断：flush 也会强制同步 target，只记长度数字。
+    if (diag_log.RequestLogger.enabled &&
+        targetContent.length < visibleContent.length) {
       try {
         diag_log.RequestLogger.logLine(
-          '[DIAG-FLUSH-SHRINK] ${visibleContent.length}->${targetContent.length} '
-          'oldTail=${diag_log.RequestLogger.escape(
-            visibleContent.length > 120
-                ? visibleContent.substring(visibleContent.length - 120)
-                : visibleContent,
-          )}',
+          '[DIAG-FLUSH-SHRINK] ${visibleContent.length}->${targetContent.length}',
         );
       } catch (_) {}
     }
