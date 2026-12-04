@@ -173,12 +173,10 @@ class PresetItem {
             .toList()
         : <PresetPrompt>[];
     final rawJson = (j['rawJson'] ?? '').toString();
-    // 简星：旧版导入把藏在 marker 里的「文风 / 思维链」正文当空标题丢了。
-    // 读取时从原文补回来；按 identifier 去重，用户已经缝好的条目一律不动。
-    final knownIds = prompts.map((p) => p.identifier).toSet();
-    for (final special in specialBlocksFromRaw(rawJson)) {
-      if (knownIds.add(special.identifier)) prompts.add(special);
-    }
+    // 简星 v1.18.5：不再从 rawJson 底稿补回「文风设定 / 思维链规划」。
+    // 小手机预设导入时 parseTavern 已把 proseCustom / thinkingCustom 提取成正常条目；
+    // 这里再补一次，会让用户删掉的条目每次打开都复活、还默认启用、并和用户缝进
+    // 别的条目里的同一段正文重复。底稿只作原始存档，不再参与条目重建。
     return PresetItem(
       id: (j['id'] ?? '').toString(),
       name: (j['name'] ?? '未命名预设').toString(),
