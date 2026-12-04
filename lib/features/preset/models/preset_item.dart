@@ -68,10 +68,13 @@ class PresetItem {
     this.maxTokens,
     this.maxContext,
     this.rawJson = '',
+    this.group = '',
   });
 
   final String id;
   final String name;
+  /// 简星 v1.18.7：预设分组名，用于列表页分组折叠。空字符串 = 未分组。
+  final String group;
   final List<PresetPrompt> prompts;
   final double? temperature;
   final double? topP;
@@ -125,6 +128,7 @@ class PresetItem {
 
   PresetItem copyWith({
     String? name,
+    String? group,
     List<PresetPrompt>? prompts,
     double? temperature,
     double? topP,
@@ -137,6 +141,7 @@ class PresetItem {
   }) => PresetItem(
     id: id,
     name: name ?? this.name,
+    group: group ?? this.group,
     prompts: prompts ?? this.prompts,
     temperature: temperature ?? this.temperature,
     topP: topP ?? this.topP,
@@ -152,6 +157,7 @@ class PresetItem {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    'group': group,
     'prompts': prompts.map((p) => p.toJson()).toList(),
     if (temperature != null) 'temperature': temperature,
     if (topP != null) 'topP': topP,
@@ -180,6 +186,7 @@ class PresetItem {
     return PresetItem(
       id: (j['id'] ?? '').toString(),
       name: (j['name'] ?? '未命名预设').toString(),
+      group: (j['group'] ?? '').toString(),
       prompts: prompts,
       temperature: _num(j['temperature'] ?? j['temperature_v2']),
       topP: _num(j['topP'] ?? j['top_p']),
@@ -321,6 +328,7 @@ class PresetItem {
       out.add(PresetItem(
         id: '${idPrefix}_${DateTime.now().microsecondsSinceEpoch}_${out.length}',
         name: (map['name'] ?? '预设').toString(),
+        group: (map['group'] ?? map['category'] ?? map['folder'] ?? '').toString(),
         prompts: prompts,
         temperature: _num(map['temperature'] ?? map['temperature_v2']),
         topP: paramNum('topP'),
