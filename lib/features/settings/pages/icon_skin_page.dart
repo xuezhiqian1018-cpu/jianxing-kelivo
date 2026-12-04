@@ -32,8 +32,13 @@ class _IconSkinPageState extends State<IconSkinPage> {
   }
 
   Future<void> _load() async {
+    // 以系统实际启用的 alias 为准，避免覆盖安装后本地记录与桌面图标不一致。
+    String? real;
+    try {
+      real = await IconSkinPage._channel.invokeMethod<String>('getIconSkin');
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(IconSkinPage._prefKey) ?? 'pink';
+    final saved = real ?? prefs.getString(IconSkinPage._prefKey) ?? 'pink';
     if (mounted) setState(() => _current = saved);
   }
 
@@ -60,7 +65,7 @@ class _IconSkinPageState extends State<IconSkinPage> {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(error ?? '已切换图标，回到桌面查看新图标'),
+        content: Text(error ?? '已切换图标，应用即将重启以更新桌面图标'),
         duration: const Duration(seconds: 2),
       ),
     );
