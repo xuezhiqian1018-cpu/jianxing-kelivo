@@ -214,6 +214,37 @@ class MainActivity : FlutterActivity() {
                         val skin = (call.arguments as? String) ?: "pink"
                         applyIconSkin(skin)
                         result.success(true)
+                        // 简星修复：桌面 launcher 会缓存 alias 图标，DONT_KILL_APP 下
+                        // OPPO 等国产桌面不刷新图标。延迟重启进程，强制桌面重新读取图标。
+                        // 留 900ms 给 Dart 端把皮肤选择写入 SharedPreferences。
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                            try {
+                                android.os.Process.killProcess(android.os.Process.myPid())
+                            } catch (_: Throwable) {}
+                        }, 900)
+                    }
+                    "getIconSkin" -> {
+                        // 返回当前实际启用的 alias，供皮肤页显示真实状态。
+                        val aliasPkg = MainActivity::class.java.getPackage()?.name
+                            ?: applicationContext.packageName
+                        val names = mapOf(
+                            "pink" to "IconAlias_Pink",
+                            "blue" to "IconAlias_Blue",
+                            "purple" to "IconAlias_Purple",
+                            "slate" to "IconAlias_Slate",
+                            "gold" to "IconAlias_Gold"
+                        )
+                        val current = names.entries.firstOrNull { (key, alias) ->
+                            try {
+                                applicationContext.packageManager.getComponentEnabledSetting(
+                                    ComponentName(
+                                        applicationContext.packageName,
+                                        "$aliasPkg.$alias"
+                                    )
+                                ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            } catch (_: Exception) { false }
+                        }?.key ?: "pink"
+                        result.success(current)
                     }
                     else -> result.notImplemented()
                 }
