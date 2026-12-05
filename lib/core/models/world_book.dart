@@ -1,3 +1,33 @@
+/// 简星 v1.22：世界书优先级档位（最高/高/中/低）。
+/// 底层仍用 int priority 存储，兼容旧的数字档位；这里只做展示值与数值的双向映射。
+class WorldBookPriority {
+  static const int highest = 100;
+  static const int high = 10;
+  static const int medium = 0;
+  static const int low = -10;
+
+  static const List<int> tiers = <int>[highest, high, medium, low];
+  static const List<String> labels = <String>['最高', '高', '中', '低'];
+
+  /// 数字 → 档位下标。旧数字按最接近的档位就近归档，保证导入的旧世界书显示不乱跳。
+  static int indexOf(int value) {
+    var best = 0;
+    var bestGap = (value - tiers[0]).abs();
+    for (var i = 1; i < tiers.length; i++) {
+      final gap = (value - tiers[i]).abs();
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  static String label(int value) => labels[indexOf(value)];
+  static int valueOfIndex(int index) =>
+      tiers[index.clamp(0, tiers.length - 1)];
+}
+
 enum WorldBookInjectionPosition {
   beforeSystemPrompt,
   afterSystemPrompt,
