@@ -959,7 +959,8 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
   late final TextEditingController _nameController;
   late final TextEditingController _keywordInputController;
   late final TextEditingController _contentController;
-  late final TextEditingController _priorityController;
+  /// 简星 v1.22：优先级改成「最高/高/中/低」四档下拉，底层存 int。
+  late int _priority;
   late final TextEditingController _scanDepthController;
   late final TextEditingController _injectDepthController;
   int _sticky = 0;
@@ -981,9 +982,7 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
     _nameController = TextEditingController(text: entry?.name ?? '');
     _keywordInputController = TextEditingController();
     _contentController = TextEditingController(text: entry?.content ?? '');
-    _priorityController = TextEditingController(
-      text: (entry?.priority ?? 0).toString(),
-    );
+    _priority = entry?.priority ?? WorldBookPriority.medium;
     _scanDepthController = TextEditingController(
       text: (entry?.scanDepth ?? 4).toString(),
     );
@@ -1007,7 +1006,6 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
     _nameController.dispose();
     _keywordInputController.dispose();
     _contentController.dispose();
-    _priorityController.dispose();
     _scanDepthController.dispose();
     _injectDepthController.dispose();
     super.dispose();
@@ -1061,6 +1059,94 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
         WorldBookInjectionRole.assistant =>
           l10n.worldBookInjectionRoleAssistant,
       };
+    }
+
+    /// 简星 v1.22：优先级档位弹窗（最高/高/中/低），复用现有 valueRow + 底部弹窗样式。
+    Future<void> pickPriority() async {
+      final selected = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: context.overlaySurface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (ctx) {
+          final localCs = Theme.of(ctx).colorScheme;
+          final current = WorldBookPriority.indexOf(_priority);
+
+          Widget option(int i) {
+            final on = current == i;
+            return IosCardPress(
+              baseColor: Colors.transparent,
+              borderRadius: BorderRadius.zero,
+              pressedBlendStrength: 0,
+              pressedScale: 1.0,
+              haptics: false,
+              onTap: () => Navigator.of(ctx).pop(WorldBookPriority.valueOfIndex(i)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        WorldBookPriority.labels[i],
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: AppFontWeights.semibold,
+                          color: localCs.onSurface.withValues(alpha: 0.9),
+                        ),
+                      ),
+                    ),
+                    if (on)
+                      Icon(Lucide.Check, size: 18, color: localCs.primary),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          Widget divider() => Divider(
+            height: 6,
+            thickness: 0.6,
+            indent: 12,
+            endIndent: 12,
+            color: localCs.outlineVariant.withValues(alpha: 0.18),
+          );
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Text(
+                      l10n.worldBookEntryPriorityLabel,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: AppFontWeights.emphasis,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _IosSectionCard(
+                    children: [
+                      for (int i = 0; i < WorldBookPriority.labels.length; i++) ...[
+                        option(i),
+                        if (i != WorldBookPriority.labels.length - 1) divider(),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+      if (selected == null) return;
+      setState(() => _priority = selected);
     }
 
     void addKeywordsFromInput() {
@@ -1666,14 +1752,10 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
                           valueText: roleLabel(_role),
                           onTap: pickRole,
                         ),
-                        IosFormTextField(
+                        valueRow(
                           label: l10n.worldBookEntryPriorityLabel,
-                          controller: _priorityController,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            signed: true,
-                          ),
-                          textAlign: TextAlign.end,
-                          fieldWidth: 64,
+                          valueText: WorldBookPriority.label(_priority),
+                          onTap: pickPriority,
                         ),
                       ],
                     ),
@@ -1698,9 +1780,7 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
                     onTap: () {
                       final id = base?.id ?? const Uuid().v4();
                       final keywords = List<String>.from(_keywords);
-                      final priority =
-                          int.tryParse(_priorityController.text.trim()) ??
-                          (base?.priority ?? 0);
+                      final priority = _priority;
                       final scanDepth =
                           int.tryParse(_scanDepthController.text.trim()) ??
                           (base?.scanDepth ?? 4);
