@@ -77,6 +77,11 @@ class _InstructionInjectionPageState extends State<InstructionInjectionPage> {
     final title = result['title']?.trim() ?? '';
     final prompt = result['prompt']?.trim() ?? '';
     final group = result['group']?.trim() ?? '';
+    final note = result['note']?.trim() ?? '';
+    final rawPosition = result['position'] ?? InstructionInjection.positionNormal;
+    final position = InstructionInjection.positionOptions.contains(rawPosition)
+        ? rawPosition
+        : InstructionInjection.positionNormal;
     if (title.isEmpty || prompt.isEmpty) return;
 
     if (item == null) {
@@ -85,11 +90,19 @@ class _InstructionInjectionPageState extends State<InstructionInjectionPage> {
         title: title,
         prompt: prompt,
         group: group,
+        note: note,
+        position: position,
       );
       await provider.add(newItem);
     } else {
       await provider.update(
-        item.copyWith(title: title, prompt: prompt, group: group),
+        item.copyWith(
+          title: title,
+          prompt: prompt,
+          group: group,
+          note: note,
+          position: position,
+        ),
       );
     }
   }
@@ -434,6 +447,31 @@ class _InstructionInjectionPageState extends State<InstructionInjectionPage> {
                                                             ),
                                                           ],
                                                         ),
+                                                        // 简星 v1.22：说明小字（原排版基础上仅新增这一行）。
+                                                        if (item.note.trim()
+                                                            .isNotEmpty) ...[
+                                                          const SizedBox(
+                                                            height: 5,
+                                                          ),
+                                                          Text(
+                                                            item.note.trim(),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                            style: TextStyle(
+                                                              fontSize: 12,
+                                                              color: Theme.of(
+                                                                    context,
+                                                                  )
+                                                                  .colorScheme
+                                                                  .onSurface
+                                                                  .withValues(
+                                                                    alpha: 0.5,
+                                                                  ),
+                                                            ),
+                                                          ),
+                                                        ],
                                                         const SizedBox(
                                                           height: 8,
                                                         ),
@@ -455,6 +493,45 @@ class _InstructionInjectionPageState extends State<InstructionInjectionPage> {
                                                                           0.7,
                                                                     ),
                                                           ),
+                                                        ),
+                                                        // 简星 v1.22：注入时机标签，沿用原排版颜色（不新增配色）。
+                                                        const SizedBox(
+                                                          height: 8,
+                                                        ),
+                                                        Row(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          children: [
+                                                            Icon(
+                                                              Lucide.FileClock,
+                                                              size: 13,
+                                                              color: Theme.of(
+                                                                    context,
+                                                                  )
+                                                                  .colorScheme
+                                                                  .onSurface
+                                                                  .withValues(
+                                                                    alpha: 0.5,
+                                                                  ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 4,
+                                                            ),
+                                                            Text(
+                                                              '注入时机：${item.position}',
+                                                              style: TextStyle(
+                                                                fontSize: 12,
+                                                                color: Theme.of(
+                                                                  context,
+                                                                )
+                                                                    .colorScheme
+                                                                    .onSurface
+                                                                    .withValues(
+                                                                  alpha: 0.5,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ],
                                                         ),
                                                       ],
                                                     ),
@@ -561,6 +638,8 @@ class _InstructionInjectionEditSheetState
   late final TextEditingController _titleController;
   late final TextEditingController _groupController;
   late final TextEditingController _promptController;
+  late final TextEditingController _noteController;
+  late String _position;
 
   @override
   void initState() {
@@ -568,6 +647,8 @@ class _InstructionInjectionEditSheetState
     _titleController = TextEditingController(text: widget.item?.title ?? '');
     _groupController = TextEditingController(text: widget.item?.group ?? '');
     _promptController = TextEditingController(text: widget.item?.prompt ?? '');
+    _noteController = TextEditingController(text: widget.item?.note ?? '');
+    _position = widget.item?.position ?? InstructionInjection.positionNormal;
   }
 
   @override
@@ -575,7 +656,85 @@ class _InstructionInjectionEditSheetState
     _titleController.dispose();
     _groupController.dispose();
     _promptController.dispose();
+    _noteController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPosition() async {
+    final cs = Theme.of(context).colorScheme;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: context.overlaySurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        Widget option(String value) {
+          final on = _position == value;
+          return IosCardPress(
+            baseColor: Colors.transparent,
+            borderRadius: BorderRadius.zero,
+            pressedBlendStrength: 0,
+            pressedScale: 1.0,
+            haptics: false,
+            onTap: () => Navigator.of(ctx).pop(value),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: AppFontWeights.semibold,
+                        color: cs.onSurface.withValues(alpha: 0.9),
+                      ),
+                    ),
+                  ),
+                  if (on) Icon(Lucide.Check, size: 18, color: cs.primary),
+                ],
+              ),
+            ),
+          );
+        }
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(
+                  child: Text(
+                    '注入时机',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: AppFontWeights.emphasis,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _IosSectionCard(
+                  children: [
+                    option(InstructionInjection.positionNormal),
+                    Divider(
+                      height: 6,
+                      thickness: 0.6,
+                      indent: 12,
+                      endIndent: 12,
+                      color: cs.outlineVariant.withValues(alpha: 0.18),
+                    ),
+                    option(InstructionInjection.positionEnd),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked == null) return;
+    setState(() => _position = picked);
   }
 
   @override
@@ -676,6 +835,76 @@ class _InstructionInjectionEditSheetState
             ),
             const SizedBox(height: 12),
             TextField(
+              controller: _noteController,
+              decoration: InputDecoration(
+                labelText: '说明',
+                hintText: '一句话说明这条指令是做什么的',
+                filled: true,
+                fillColor: context.appColors.surfaceFill,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: cs.primary.withValues(alpha: 0.5),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            _IosSectionCard(
+              children: [
+                IosCardPress(
+                  baseColor: Colors.transparent,
+                  borderRadius: BorderRadius.zero,
+                  pressedBlendStrength: 0,
+                  pressedScale: 1.0,
+                  haptics: false,
+                  onTap: _pickPosition,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '注入时机',
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: cs.onSurface.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          _position,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: cs.onSurface.withValues(alpha: 0.62),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          Lucide.ChevronRight,
+                          size: 16,
+                          color: cs.onSurface.withValues(alpha: 0.55),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
               controller: _promptController,
               maxLines: 8,
               decoration: InputDecoration(
@@ -721,6 +950,8 @@ class _InstructionInjectionEditSheetState
                         'title': _titleController.text,
                         'group': _groupController.text,
                         'prompt': _promptController.text,
+                        'note': _noteController.text,
+                        'position': _position,
                       });
                     },
                   ),
