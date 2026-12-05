@@ -24,6 +24,9 @@ class ConversationPromptSettings {
   /// 简星：小手机预设里 user/assistant 角色的板块，JSON 数组字符串。
   /// 应用预设时单独存这里，注入时按角色插到历史消息之前。
   static const rolePreambleKey = 'prompt.rolePreamble';
+  /// 简星 v1.22：预设里「对话末尾」位置的板块，JSON 数组字符串。
+  /// 注入时作为独立消息压到聊天历史之后（近因效应最高）。
+  static const presetPostHistoryKey = 'prompt.presetPostHistory';
   /// 简星：当前窗口应用的预设名称，只用于加号菜单「预设」行右侧显示。
   static const presetNameKey = 'prompt.presetName';
   /// 简星：预设的 system 正文，独立于「指令」框。应用预设不再占用指令框。
@@ -178,6 +181,7 @@ class ConversationPromptSettings {
       bracketInstructionKey, activeInstructionKey, temperatureKey, topPKey, maxTokensKey,
       streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
       presetSystemKey, presetJsonKey, presetAppliedKey, presetNameKey, samplerBodyKey,
+      presetPostHistoryKey,
     ]) {
       next.remove(key);
     }
