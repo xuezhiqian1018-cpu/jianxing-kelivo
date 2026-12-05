@@ -301,7 +301,24 @@ class ConversationPromptSettings {
       if (m.start < scanFrom) continue;
       lastOpen = m.start;
     }
-    if (lastOpen < 0) return false;
+    // 简星 v1.21.6：Gemini 系模型常只写 </thinking> 闭合、漏写 <thinking> 开头，
+    // 并把 Step1~6 规划写在正文前，规划里字面提到 `<<JXMEM>>`（如"附上档案"）。
+    // 旧逻辑 lastOpen<0 直接 return false，把这些规划里的伪标记当成真隐藏块开头，
+    // _findHiddenEnd 一路找到文末真档案的闭合标记，把整段正文吞掉 → 正文瞬间消失、
+    // 界面跳回"正在写思考链"。这里补判：若该标记位于任一思考块闭合标签之前，
+    // 说明它还在思考/规划区，一律视为字面提及跳过；正文区的真标记不受影响。
+    if (lastOpen < 0) {
+      // 标记落在正文开始 <content> 或思考闭合 </thinking> 之前 → 仍在规划/思考区，
+      // 是"附上 <<JXMEM>> 档案"这类字面提及，跳过。真档案标记在 </content> 之后，
+      // 其前方不会再出现 contentOpen / thinkClose，因此不受影响。
+      for (final m in _contentOpenRe.allMatches(text)) {
+        if (m.start > position) return true;
+      }
+      for (final m in _thinkCloseRe.allMatches(text)) {
+        if (m.start > position) return true;
+      }
+      return false;
+    }
     var lastExit = -1;
     for (final m in _thinkCloseRe.allMatches(text)) {
       if (m.start >= position) break;
