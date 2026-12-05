@@ -199,23 +199,44 @@ class PresetItem {
             .toList()
         : <PresetPrompt>[];
     final rawJson = (j['rawJson'] ?? '').toString();
+    final name = (j['name'] ?? '未命名预设').toString();
     // 简星 v1.18.5：不再从 rawJson 底稿补回「文风设定 / 思维链规划」。
     // 小手机预设导入时 parseTavern 已把 proseCustom / thinkingCustom 提取成正常条目；
     // 这里再补一次，会让用户删掉的条目每次打开都复活、还默认启用、并和用户缝进
     // 别的条目里的同一段正文重复。底稿只作原始存档，不再参与条目重建。
+    // 简星 v1.21.4：唯独采样参数例外——旧版导入时 snake_case 没读到、存成了空，
+    // 从底稿按同名回填，让「之前就导入的预设」也能显示原本带的参数。
+    final temperature = _num(j['temperature'] ?? j['temperature_v2']);
+    final topP = _num(j['topP'] ?? j['top_p']);
+    final topK = _num(j['topK'] ?? j['top_k']);
+    final repetitionPenalty = _num(j['repetitionPenalty'] ?? j['repetition_penalty']);
+    final frequencyPenalty = _num(j['frequencyPenalty'] ?? j['frequency_penalty']);
+    final presencePenalty = _num(j['presencePenalty'] ?? j['presence_penalty']);
+    final maxTokens = _int(j['maxTokens'] ?? j['openai_max_tokens'] ?? j['max_tokens']);
+    final maxContext = _int(j['maxContext'] ?? j['openai_max_context']);
+    // 只有一项参数都没存到时才回填，避免覆盖用户手动改过/清空过的值。
+    final allEmpty = temperature == null &&
+        topP == null &&
+        topK == null &&
+        repetitionPenalty == null &&
+        frequencyPenalty == null &&
+        presencePenalty == null &&
+        maxTokens == null &&
+        maxContext == null;
+    final raw = allEmpty ? _paramsFromRaw(rawJson, name) : const <String, dynamic>{};
     return PresetItem(
       id: (j['id'] ?? '').toString(),
-      name: (j['name'] ?? '未命名预设').toString(),
+      name: name,
       group: (j['group'] ?? '').toString(),
       prompts: prompts,
-      temperature: _num(j['temperature'] ?? j['temperature_v2']),
-      topP: _num(j['topP'] ?? j['top_p']),
-      topK: _num(j['topK'] ?? j['top_k']),
-      repetitionPenalty: _num(j['repetitionPenalty'] ?? j['repetition_penalty']),
-      frequencyPenalty: _num(j['frequencyPenalty'] ?? j['frequency_penalty']),
-      presencePenalty: _num(j['presencePenalty'] ?? j['presence_penalty']),
-      maxTokens: _int(j['maxTokens'] ?? j['openai_max_tokens'] ?? j['max_tokens']),
-      maxContext: _int(j['maxContext'] ?? j['openai_max_context']),
+      temperature: temperature ?? _num(raw['temperature']),
+      topP: topP ?? _num(raw['topP']),
+      topK: topK ?? _num(raw['topK']),
+      repetitionPenalty: repetitionPenalty ?? _num(raw['repetitionPenalty']),
+      frequencyPenalty: frequencyPenalty ?? _num(raw['frequencyPenalty']),
+      presencePenalty: presencePenalty ?? _num(raw['presencePenalty']),
+      maxTokens: maxTokens ?? _int(raw['maxTokens']),
+      maxContext: maxContext ?? _int(raw['maxContext']),
       rawJson: rawJson,
     );
   }
@@ -268,6 +289,39 @@ class PresetItem {
     if (v is num) return v.toInt();
     if (v is String) return int.tryParse(v);
     return null;
+  }
+
+  /// 简星 v1.21.4：从 rawJson 原始导入底稿里找回采样参数。
+  /// 旧版本导入时 snake_case 参数（top_p / top_k / repetition_penalty…）
+  /// 不被识别，存进 SharedPreferences 的字段就是空的。这里复用 parseTavern
+  /// 按同名预设重新解析，把参数补回来，让「之前就导入的预设」也能显示参数。
+  static Map<String, dynamic> _paramsFromRaw(String rawJson, String name) {
+    if (rawJson.trim().isEmpty) return const <String, dynamic>{};
+    try {
+      final items = parseTavern(rawJson, 'raw');
+      PresetItem? target;
+      for (final it in items) {
+        if (it.name == name) {
+          target = it;
+          break;
+        }
+      }
+      // 单个预设文件：用户可能改过名字，按唯一候选回填。
+      target ??= items.length == 1 ? items.first : null;
+      if (target == null) return const <String, dynamic>{};
+      return {
+        'temperature': target.temperature,
+        'topP': target.topP,
+        'topK': target.topK,
+        'repetitionPenalty': target.repetitionPenalty,
+        'frequencyPenalty': target.frequencyPenalty,
+        'presencePenalty': target.presencePenalty,
+        'maxTokens': target.maxTokens,
+        'maxContext': target.maxContext,
+      };
+    } catch (_) {
+      return const <String, dynamic>{};
+    }
   }
 
   /// 解析糯叽机小手机预设（.nuopreset.json）。
