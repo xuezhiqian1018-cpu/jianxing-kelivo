@@ -226,7 +226,7 @@ class ConversationPromptSettings {
   /// 否则思考链里一句"更新 <<JXMEM>> 块"会被当成真档案开头，
   /// 导致窗口记忆提取为空或被正文污染。
   static String? _extractBetween(String raw, String begin, String end) {
-    final start = _findHiddenBegin(raw, begin, end);
+    final start = _findHiddenBegin(raw, begin);
     if (start < 0) return null;
     final bodyStart = start + begin.length;
     final close = _findHiddenEnd(raw, end, bodyStart);
@@ -262,27 +262,38 @@ class ConversationPromptSettings {
     return false;
   }
 
-  /// 简星 v1.21.7：候选 <<JXMEM>> 是否像一个真隐藏块的开头。
-  /// v1.21.6 只靠「标签分界」跳过规划区的字面提及；若模型连 </thinking>、
-  /// <content> 都不写，规划里的字面 <<JXMEM>> 会被当成真开头，
+  /// 简星 v1.21.8：候选 <<JXMEM>> 是否像一个真档案块的开头。
+  ///
+  /// 背景：v1.21.6 靠「标签分界」跳过思考/规划区里的字面 <<JXMEM>>，
+  /// 但模型若连 </thinking> 都不写就失效——规划里的字面提及被当成真开头，
   /// _findHiddenEnd 一路找到文末真档案闭合，把整段正文吞掉。
-  /// 这里加第二道校验：标记后必须「近距离就是档案标题」或「紧跟一个紧凑闭合块」。
-  /// 正文中途的字面提及后面是大段剧情，两条都不满足，因而被跳过。
-  /// 只对 JXMEM 生效——JXCFG 的设定整理块本来就允许很长，保持原行为不误伤。
+  /// 唯一可靠的判据：真档案标记后面紧跟档案小标题（允许极短引导语）；
+  /// 而规划区/正文里的字面提及后面是剧情文字，不会紧跟标题。
+  ///
+  /// v1.21.7 曾加「紧凑闭合块」兜底，压力测试（6000 例）发现它会在
+  /// 「短正文 + 字面提及」时误判吞正文，故 v1.21.8 去掉该兜底，只留标题判据，
+  /// 并且要求标题出现在下一个 <<JXMEM>> 之前——双保险。
+  /// 只对 JXMEM 生效：JXCFG 设定块允许很长，保持原行为不误伤。
+  static const _archiveProximity = 300;
   static bool _plausibleHiddenBegin(
     String text,
     int position,
     String begin,
-    String end,
   ) {
     if (begin != windowMemoryBegin) return true;
-    final rest = text.substring(position + begin.length);
-    final near = rest.substring(0, rest.length < 300 ? rest.length : 300);
+    final after = position + begin.length;
+    final limit = after + _archiveProximity < text.length
+        ? after + _archiveProximity
+        : text.length;
+    final seg = text.substring(after, limit);
+    var headAt = -1;
     for (final head in _archiveHeads) {
-      if (near.contains(head)) return true;
+      final at = seg.indexOf(head);
+      if (at >= 0 && (headAt < 0 || at < headAt)) headAt = at;
     }
-    final close = rest.indexOf(end);
-    return close >= 0 && close < 600;
+    if (headAt < 0) return false;
+    final another = seg.indexOf(windowMemoryBegin);
+    return another < 0 || headAt < another;
   }
 
   /// 把一对隐藏标记及其内容从"给用户看的正文"里剥掉，支持流式半到达。
@@ -356,13 +367,13 @@ class ConversationPromptSettings {
     return lastExit < lastOpen;
   }
 
-  static int _findHiddenBegin(String text, String begin, String end) {
+  static int _findHiddenBegin(String text, String begin) {
     var from = 0;
     while (true) {
       final found = text.indexOf(begin, from);
       if (found < 0) return -1;
       if (!_insideThinkingAt(text, found, scanFrom: 0) &&
-          _plausibleHiddenBegin(text, found, begin, end)) {
+          _plausibleHiddenBegin(text, found, begin)) {
         return found;
       }
       from = found + begin.length;
@@ -380,7 +391,7 @@ class ConversationPromptSettings {
   }
 
   static String _stripBetween(String text, String begin, String end) {
-    final start = _findHiddenBegin(text, begin, end);
+    final start = _findHiddenBegin(text, begin);
     if (start >= 0) {
       final bodyStart = start + begin.length;
       final close = _findHiddenEnd(text, end, bodyStart);
@@ -394,8 +405,10 @@ class ConversationPromptSettings {
           begin == windowMemoryBegin && _looksLikeArchiveBody(rest);
       return isArchive ? text.substring(0, start) : text.substring(0, start) + rest;
     }
-    // 开始标记尚未完整到达时藏掉末尾前缀，避免逐字闪出半个标记。
-    for (var len = begin.length - 1; len >= 2; len--) {
+    // 流式闪烁保护：标记刚吐完、档案小标题还没到时（此时 _findHiddenBegin
+    // 因「不像档案」返回 -1），藏掉末尾完整的或半个标记，等标题到了再一起剥。
+    // v1.21.8：范围从 begin.length 起（原为 length-1），覆盖「完整标记已到、标题未到」这一帧。
+    for (var len = begin.length; len >= 2; len--) {
       if (text.length >= len && text.endsWith(begin.substring(0, len))) {
         return text.substring(0, text.length - len);
       }
