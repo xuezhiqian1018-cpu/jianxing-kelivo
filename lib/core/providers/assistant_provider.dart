@@ -21,6 +21,10 @@ class AssistantProvider extends ChangeNotifier {
   static const String _currentAssistantKey = 'current_assistant_id_v1';
   static const String _orphanedAssistantKey =
       'orphaned_conversations_assistant_id_v1';
+  // 简星 v1.21.6：一次性迁移标记——世界书/指令改为默认按会话独立启用，
+  // 只在首次升级时把旧助手的开关打开；之后完全尊重用户手动关闭。
+  static const String _convInjectionMigratedKey =
+      'jianxing.convInjectionScopedMigrated_v1216';
 
   final BusinessPreferences preferences;
   final List<Assistant> _assistants = <Assistant>[];
@@ -57,6 +61,20 @@ class AssistantProvider extends ChangeNotifier {
         ..addAll(_decodeAssistants(raw));
       // Fix any sandboxed local paths (avatars/backgrounds) imported from other platforms
       bool changed = false;
+      // 简星 v1.21.6：世界书/指令改为默认按会话独立启用。首次升级时把所有
+      // 旧助手的 allowConversationPromptInjection 打开（一次性，之后用户可手动关）。
+      final needsConvInjectionMigration =
+          preferences.getBool(_convInjectionMigratedKey) != true;
+      if (needsConvInjectionMigration) {
+        for (int i = 0; i < _assistants.length; i++) {
+          if (!_assistants[i].allowConversationPromptInjection) {
+            _assistants[i] = _assistants[i].copyWith(
+              allowConversationPromptInjection: true,
+            );
+            changed = true;
+          }
+        }
+      }
       for (int i = 0; i < _assistants.length; i++) {
         final a = _assistants[i];
         String? av = a.avatar;
@@ -91,6 +109,12 @@ class AssistantProvider extends ChangeNotifier {
       if (changed) {
         try {
           await _persist();
+        } catch (_) {}
+      }
+      // 迁移标记无论如何都要落盘，避免每次启动都重新覆盖用户手动关闭。
+      if (needsConvInjectionMigration) {
+        try {
+          await preferences.setBool(_convInjectionMigratedKey, true);
         } catch (_) {}
       }
     }
