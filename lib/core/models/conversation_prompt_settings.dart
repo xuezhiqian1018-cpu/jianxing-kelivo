@@ -226,7 +226,7 @@ class ConversationPromptSettings {
   /// 否则思考链里一句"更新 <<JXMEM>> 块"会被当成真档案开头，
   /// 导致窗口记忆提取为空或被正文污染。
   static String? _extractBetween(String raw, String begin, String end) {
-    final start = _findHiddenBegin(raw, begin);
+    final start = _findHiddenBegin(raw, begin, end);
     if (start < 0) return null;
     final bodyStart = start + begin.length;
     final close = _findHiddenEnd(raw, end, bodyStart);
@@ -260,6 +260,29 @@ class ConversationPromptSettings {
       if (rest.contains(head)) return true;
     }
     return false;
+  }
+
+  /// 简星 v1.21.7：候选 <<JXMEM>> 是否像一个真隐藏块的开头。
+  /// v1.21.6 只靠「标签分界」跳过规划区的字面提及；若模型连 </thinking>、
+  /// <content> 都不写，规划里的字面 <<JXMEM>> 会被当成真开头，
+  /// _findHiddenEnd 一路找到文末真档案闭合，把整段正文吞掉。
+  /// 这里加第二道校验：标记后必须「近距离就是档案标题」或「紧跟一个紧凑闭合块」。
+  /// 正文中途的字面提及后面是大段剧情，两条都不满足，因而被跳过。
+  /// 只对 JXMEM 生效——JXCFG 的设定整理块本来就允许很长，保持原行为不误伤。
+  static bool _plausibleHiddenBegin(
+    String text,
+    int position,
+    String begin,
+    String end,
+  ) {
+    if (begin != windowMemoryBegin) return true;
+    final rest = text.substring(position + begin.length);
+    final near = rest.substring(0, rest.length < 300 ? rest.length : 300);
+    for (final head in _archiveHeads) {
+      if (near.contains(head)) return true;
+    }
+    final close = rest.indexOf(end);
+    return close >= 0 && close < 600;
   }
 
   /// 把一对隐藏标记及其内容从"给用户看的正文"里剥掉，支持流式半到达。
@@ -333,12 +356,15 @@ class ConversationPromptSettings {
     return lastExit < lastOpen;
   }
 
-  static int _findHiddenBegin(String text, String begin) {
+  static int _findHiddenBegin(String text, String begin, String end) {
     var from = 0;
     while (true) {
       final found = text.indexOf(begin, from);
       if (found < 0) return -1;
-      if (!_insideThinkingAt(text, found, scanFrom: 0)) return found;
+      if (!_insideThinkingAt(text, found, scanFrom: 0) &&
+          _plausibleHiddenBegin(text, found, begin, end)) {
+        return found;
+      }
       from = found + begin.length;
     }
   }
@@ -354,7 +380,7 @@ class ConversationPromptSettings {
   }
 
   static String _stripBetween(String text, String begin, String end) {
-    final start = _findHiddenBegin(text, begin);
+    final start = _findHiddenBegin(text, begin, end);
     if (start >= 0) {
       final bodyStart = start + begin.length;
       final close = _findHiddenEnd(text, end, bodyStart);
