@@ -597,10 +597,6 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   final _searchCtrl = TextEditingController();
   /// 多选：记录选中条目的 identifier（不用索引，增删排序后仍稳定）。
   final Set<String> _selectedIds = <String>{};
-  /// 简星 v1.21.2：当前正在拖动的条目 identifier（整组拖动的锚点）。
-  String? _draggingId;
-  /// 拖动开始时快照的选中组顺序——拖动中单条移动会打乱当前顺序，松手聚拢时按此还原组内次序。
-  List<String> _dragGroupOrder = const <String>[];
   /// 简星 v1.19：多级选中模式（点「多选（从这条开始）」进入）。
   bool _multiSelectMode = false;
   /// 简星 v1.19：当前展开正文框的条目 identifier 集合（可多条同时展开）。
@@ -1018,64 +1014,37 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   }
 
   /// 拖动排序：按手柄把条目从 oldIndex 移到 newIndex。
-  /// 简星 v1.21.2 修复：拖动过程中只移动被拖的这一条，与 Flutter ReorderableList 的
-  /// 内部排序状态保持一致（它假定一次只动一条）。若在拖动中一次搬走整组， Flutter
-  /// 内部的 index 会和真实数据错位，表现为乱跳 / 拖不动。
-  /// 整组的聚拢放到松手（onReorderEnd）时一次性完成。
+  /// 简星 v1.21.3 修复（关键）：Flutter 3.47 的 onReorderItem 只在「放下动画完成后」
+  /// 调用一次，此刻 _prompts 仍是拖动前的原始顺序、newIndex 已是去掉被拖项后的
+  /// 目标位置。因此整组移动必须且只能在这里做一次。
+  /// 上一版误把聚拢放在 onReorderEnd（它在 onReorderItem 之前触发），随后
+  /// onReorderItem 又单条移动一次，两次改数据互相覆盖 → 看着像没修。
   void _reorderPrompt(int oldIndex, int newIndex) {
-    setState(() {
-      if (oldIndex == newIndex || newIndex < 0 || newIndex >= _prompts.length) return;
-      final item = _prompts.removeAt(oldIndex);
-      _prompts.insert(newIndex, item);
-    });
-  }
-
-  /// 拖动开始的锚点：记住被拖条目和此刻的组内顺序，供松手整组聚拢用。
-  void _onReorderStart(int index) {
-    if (index >= 0 && index < _prompts.length) {
-      _draggingId = _prompts[index].identifier;
-      // 拖动开始前快照选中组顺序；拖动中单条移动会打乱它，松手时据此还原。
-      _dragGroupOrder = _prompts
-          .where((p) => _selectedIds.contains(p.identifier))
-          .map((p) => p.identifier)
-          .toList();
-    }
-  }
-
-  /// 松手时：若被拖的是选中条目且选中不止一条，把其余选中条目聚拢到它周围，
-  /// 未选中条目保持相对顺序让位。只在松手时改一次，避免拖动中索引错位。
-  void _finishGroupReorder(int index) {
-    final draggingId = _draggingId;
-    _draggingId = null;
-    if (draggingId == null ||
-        !_selectedIds.contains(draggingId) ||
-        _selectedIds.length <= 1) {
-      return;
-    }
     _pushUndo();
     setState(() {
-      // 被拖条目当前所在位置（拖动中它已被单条移动到新位置）。
-      final anchor = _prompts.indexWhere((p) => p.identifier == draggingId);
-      if (anchor < 0) return;
-      // anchor 之前、未选中的条目数量 = 整组在无选中项列表里的插入点。
-      final insertAt = _prompts
-          .sublist(0, anchor)
-          .where((p) => !_selectedIds.contains(p.identifier))
-          .length;
-      final rest = _prompts.where((p) => !_selectedIds.contains(p.identifier)).toList();
-      // 按拖动开始时的快照顺序还原组内次序，避免被拖动过程中的单条移动打乱。
-      final byId = <String, PresetPrompt>{
-        for (final p in _prompts) p.identifier: p,
-      };
-      final moving = _dragGroupOrder
-          .where(byId.containsKey)
-          .map((id) => byId[id]!)
-          .toList();
-      final at = insertAt.clamp(0, rest.length);
-      _prompts
-        ..clear()
-        ..addAll(rest)
-        ..insertAll(at, moving);
+      if (oldIndex == newIndex || newIndex < 0 || newIndex >= _prompts.length) return;
+      final draggedId = _prompts[oldIndex].identifier;
+
+      // 多选整组拖动：被拖的是选中条目且选中不止一条 → 整组一起移动。
+      if (_selectedIds.contains(draggedId) && _selectedIds.length > 1) {
+        // 此刻 _prompts 还是原始顺序，直接按它取组，组内次序天然保持。
+        final moving = _prompts.where((p) => _selectedIds.contains(p.identifier)).toList();
+        final rest = _prompts.where((p) => !_selectedIds.contains(p.identifier)).toList();
+        // newIndex 前未选中的条目数 = 整组在「去掉选中项后的列表」里的插入点。
+        final insertAt = _prompts
+            .sublist(0, newIndex)
+            .where((p) => !_selectedIds.contains(p.identifier))
+            .length;
+        final at = insertAt.clamp(0, rest.length);
+        _prompts
+          ..clear()
+          ..addAll(rest)
+          ..insertAll(at, moving);
+        return;
+      }
+
+      final item = _prompts.removeAt(oldIndex);
+      _prompts.insert(newIndex, item);
     });
   }
 
@@ -1831,8 +1800,6 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
               sliver: SliverReorderableList(
                 itemCount: _prompts.length,
                 onReorderItem: _reorderPrompt,
-                onReorderStart: _onReorderStart,
-                onReorderEnd: _finishGroupReorder,
                 itemBuilder: (context, i) => _promptTile(
                   context,
                   _prompts[i],
