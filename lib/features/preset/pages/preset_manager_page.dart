@@ -302,16 +302,8 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     final preset = PresetItem(
       id: 'custom_${DateTime.now().microsecondsSinceEpoch}',
       name: '新预设',
-      prompts: [
-        PresetPrompt(
-          identifier: 'main',
-          name: '主提示词',
-          content: '',
-          role: 'system',
-          enabled: true,
-          systemPrompt: true,
-        ),
-      ],
+      // 简星 v1.22：新建预设默认带整套自定义注入板块结构。
+      prompts: PresetItem.defaultNewPresetPrompts(),
     );
     final created = await Navigator.of(context).push<PresetItem>(
       MaterialPageRoute<PresetItem>(
@@ -729,14 +721,14 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     }
   }
 
-  /// 位置下拉：按顺序 / 历史深度 二选一。
+  /// 位置下拉：按顺序 / 历史深度 / 对话末尾 三选一。
   Future<void> _pickPosition(int index) async {
     final p = _prompts[index];
     final picked = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('位置'),
-        children: ['按顺序', '历史深度'].map((opt) {
+        children: PresetPrompt.positionOptions.map((opt) {
           final on = p.position == opt;
           return SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, opt),
@@ -1024,6 +1016,15 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     setState(() {
       if (oldIndex == newIndex || newIndex < 0 || newIndex >= _prompts.length) return;
       final draggedId = _prompts[oldIndex].identifier;
+      final dragged = _prompts[oldIndex];
+
+      // 简星 v1.22：尾部板块位置锁定——不参与拖动，普通板块也不得越过尾部区起点。
+      final tailStart = _prompts.indexWhere((p) => p.tailLocked);
+      if (dragged.tailLocked) return;
+      if (tailStart >= 0 && newIndex >= tailStart) {
+        newIndex = tailStart - 1;
+      }
+      if (newIndex < 0 || newIndex == oldIndex) return;
 
       // 多选整组拖动：被拖的是选中条目且选中不止一条 → 整组一起移动。
       if (_selectedIds.contains(draggedId) && _selectedIds.length > 1) {
@@ -1334,7 +1335,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     final selected = _selectedIds.contains(p.identifier);
     final expanded = _expandedIds.contains(p.identifier);
 
-    final grip = draggable
+    // 简星 v1.22：尾部板块位置锁定，不可拖动。
+    final canDrag = draggable && !p.tailLocked;
+    final grip = canDrag
         ? ReorderableDragStartListener(
             index: listIndex,
             child: Padding(
@@ -1345,8 +1348,8 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
         : Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: Icon(
-              Lucide.GripVertical,
-              size: 14,
+              Lucide.Lock,
+              size: 13,
               color: cs.onSurfaceVariant.withValues(alpha: .4),
             ),
           );
@@ -1430,22 +1433,36 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  SizedBox(
-                    width: 38,
-                    height: 22,
-                    child: Center(
-                      child: Transform.scale(
-                        scale: 0.62,
-                        child: Switch(
-                          value: p.enabled,
-                          onChanged: (v) {
-                            _pushUndo();
-                            setState(() => _prompts[realIndex] = p.copyWith(enabled: v));
-                          },
+                  // 简星 v1.22：「输出格式」等不可关板块只显示锁，不给开关。
+                  if (p.cannotDisable)
+                    SizedBox(
+                      width: 38,
+                      height: 22,
+                      child: Center(
+                        child: Icon(
+                          Lucide.Lock,
+                          size: 15,
+                          color: cs.onSurfaceVariant.withValues(alpha: .6),
+                        ),
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      width: 38,
+                      height: 22,
+                      child: Center(
+                        child: Transform.scale(
+                          scale: 0.62,
+                          child: Switch(
+                            value: p.enabled,
+                            onChanged: (v) {
+                              _pushUndo();
+                              setState(() => _prompts[realIndex] = p.copyWith(enabled: v));
+                            },
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   const SizedBox(width: 4),
                   GestureDetector(
                     onTap: () => _duplicatePrompt(realIndex),
