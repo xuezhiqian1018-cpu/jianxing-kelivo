@@ -51,6 +51,23 @@ class InstructionInjectionProvider with ChangeNotifier {
         .join('\n\n');
   }
 
+  /// 简星 v1.22：按注入时机拆分。旧数据 position 默认「按顺序」，行为与原来一致。
+  ({String normal, String end}) promptPartsFor(
+    String? assistantId, {
+    List<String>? instructionIds,
+  }) {
+    final ids = (instructionIds ?? activeIdsFor(assistantId)).toSet();
+    final selected = _items.where((item) => ids.contains(item.id));
+    String joinOf(String position) => selected
+        .where((item) => item.position == position && item.prompt.trim().isNotEmpty)
+        .map((item) => item.prompt.trim())
+        .join('\n\n');
+    return (
+      normal: joinOf(InstructionInjection.positionNormal),
+      end: joinOf(InstructionInjection.positionEnd),
+    );
+  }
+
   String? get activeId => activeIdFor(null);
   String? activeIdFor(String? assistantId) {
     final ids = activeIdsFor(assistantId);
