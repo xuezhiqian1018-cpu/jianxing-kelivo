@@ -1334,7 +1334,7 @@ class SettingsProvider extends ChangeNotifier {
     _showGenUiHeader = prefs.getBool(_displayShowGenUiHeaderKey) ?? true;
     _enableAssistantMarkdown =
         prefs.getBool(_displayEnableAssistantMarkdownKey) ?? true;
-    _showChatListDate = prefs.getBool(_displayShowChatListDateKey) ?? false;
+    _showChatListDate = prefs.getBool(_displayShowChatListDateKey) ?? true;
     _imageCropperEnabled = prefs.getBool(_imageCropperEnabledKey) ?? false;
     _imageUploadQuality = switch (prefs.getString(_imageUploadQualityKey)) {
       'original' => ImageUploadQuality.original,
@@ -6041,7 +6041,7 @@ Requirements:
   }
 
   // Display: show chat list date
-  bool _showChatListDate = false;
+  bool _showChatListDate = true;
   bool get showChatListDate => _showChatListDate;
   Future<void> setShowChatListDate(bool v) async {
     if (_showChatListDate == v) return;
