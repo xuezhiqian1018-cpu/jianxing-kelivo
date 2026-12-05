@@ -77,6 +77,12 @@ Future<void> applyPreset(
       ConversationPromptSettings.rolePreambleKey,
       preamble == '[]' ? null : preamble,
     );
+    // 简星 v1.22：「对话末尾」板块单独存，注入时压到历史之后。
+    final postHistory = preset.postHistoryJson;
+    put(
+      ConversationPromptSettings.presetPostHistoryKey,
+      postHistory == '[]' ? null : postHistory,
+    );
     // 完整快照，供本窗口编辑副本。
     put(ConversationPromptSettings.presetJsonKey, jsonEncode(preset.toJson()));
     put(ConversationPromptSettings.presetAppliedKey, true);
@@ -114,6 +120,7 @@ Future<void> clearPreset(
     for (final key in <String>[
       ConversationPromptSettings.presetSystemKey,
       ConversationPromptSettings.rolePreambleKey,
+      ConversationPromptSettings.presetPostHistoryKey,
       ConversationPromptSettings.presetJsonKey,
       ConversationPromptSettings.presetAppliedKey,
       ConversationPromptSettings.presetNameKey,
