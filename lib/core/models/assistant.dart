@@ -118,7 +118,8 @@ class Assistant {
     this.maxTokens,
     this.systemPrompt = '',
     this.allowConversationSystemPrompt = false,
-    this.allowConversationPromptInjection = false,
+    // 简星 v1.21.6：世界书/指令默认按会话独立启用，不再跨窗口共享。
+    this.allowConversationPromptInjection = true,
     this.messageTemplate = '{{ message }}',
     this.searchEnabled = false,
     this.mcpServerIds = const <String>[],
