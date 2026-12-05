@@ -671,12 +671,7 @@ class _InstructionInjectionEditSheetState
       builder: (ctx) {
         Widget option(String value) {
           final on = _position == value;
-          return IosCardPress(
-            baseColor: Colors.transparent,
-            borderRadius: BorderRadius.zero,
-            pressedBlendStrength: 0,
-            pressedScale: 1.0,
-            haptics: false,
+          return InkWell(
             onTap: () => Navigator.of(ctx).pop(value),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -714,18 +709,28 @@ class _InstructionInjectionEditSheetState
                   ),
                 ),
                 const SizedBox(height: 10),
-                _IosSectionCard(
-                  children: [
-                    option(InstructionInjection.positionNormal),
-                    Divider(
-                      height: 6,
-                      thickness: 0.6,
-                      indent: 12,
-                      endIndent: 12,
-                      color: cs.outlineVariant.withValues(alpha: 0.18),
+                Container(
+                  decoration: BoxDecoration(
+                    color: context.appColors.surfaceCard,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: cs.outlineVariant.withValues(alpha: 0.12),
                     ),
-                    option(InstructionInjection.positionEnd),
-                  ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      option(InstructionInjection.positionNormal),
+                      Divider(
+                        height: 6,
+                        thickness: 0.6,
+                        indent: 12,
+                        endIndent: 12,
+                        color: cs.outlineVariant.withValues(alpha: 0.18),
+                      ),
+                      option(InstructionInjection.positionEnd),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -862,46 +867,47 @@ class _InstructionInjectionEditSheetState
               ),
             ),
             const SizedBox(height: 12),
-            _IosSectionCard(
-              children: [
-                IosCardPress(
-                  baseColor: Colors.transparent,
-                  borderRadius: BorderRadius.zero,
-                  pressedBlendStrength: 0,
-                  pressedScale: 1.0,
-                  haptics: false,
-                  onTap: _pickPosition,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '注入时机',
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: cs.onSurface.withValues(alpha: 0.9),
-                            ),
-                          ),
-                        ),
-                        Text(
-                          _position,
+            Container(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(alpha: 0.18),
+                ),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: _pickPosition,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '注入时机',
                           style: TextStyle(
-                            fontSize: 13,
-                            color: cs.onSurface.withValues(alpha: 0.62),
+                            fontSize: 15,
+                            color: cs.onSurface.withValues(alpha: 0.9),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Lucide.ChevronRight,
-                          size: 16,
-                          color: cs.onSurface.withValues(alpha: 0.55),
+                      ),
+                      Text(
+                        _position,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: cs.onSurface.withValues(alpha: 0.62),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Lucide.ChevronRight,
+                        size: 16,
+                        color: cs.onSurface.withValues(alpha: 0.55),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
