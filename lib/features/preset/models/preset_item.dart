@@ -340,10 +340,15 @@ class PresetItem {
       }
       if (prompts.isEmpty) continue;
 
-      // 参数：小手机放在 params{}，顶层也兼容
+      // 参数：小手机放在 params{}，顶层也兼容。
+      // 简星 v1.21.3 修复：酒馆预设的采样参数是顶层 snake_case
+      // （top_p / top_k / repetition_penalty / frequency_penalty / presence_penalty），
+      // 之前只认 camelCase 和 params{}，导致导入后全是默认值。
       final rawParams = map['params'];
       final params = rawParams is Map ? Map<String, dynamic>.from(rawParams) : <String, dynamic>{};
-      double? paramNum(String key) => _num(params[key] ?? map[key]);
+      double? paramNum(String camel, String snake) => _num(
+            params[camel] ?? params[snake] ?? map[camel] ?? map[snake],
+          );
 
       out.add(PresetItem(
         id: '${idPrefix}_${DateTime.now().microsecondsSinceEpoch}_${out.length}',
@@ -351,11 +356,11 @@ class PresetItem {
         group: (map['group'] ?? map['category'] ?? map['folder'] ?? '').toString(),
         prompts: prompts,
         temperature: _num(map['temperature'] ?? map['temperature_v2']),
-        topP: paramNum('topP'),
-        topK: paramNum('topK'),
-        repetitionPenalty: paramNum('repetitionPenalty'),
-        frequencyPenalty: paramNum('frequencyPenalty'),
-        presencePenalty: paramNum('presencePenalty'),
+        topP: paramNum('topP', 'top_p'),
+        topK: paramNum('topK', 'top_k'),
+        repetitionPenalty: paramNum('repetitionPenalty', 'repetition_penalty'),
+        frequencyPenalty: paramNum('frequencyPenalty', 'frequency_penalty'),
+        presencePenalty: paramNum('presencePenalty', 'presence_penalty'),
         maxTokens: _int(map['maxTokens'] ?? map['openai_max_tokens'] ?? map['max_tokens']),
         maxContext: _int(map['maxContext'] ?? map['openai_max_context']),
         rawJson: content,
