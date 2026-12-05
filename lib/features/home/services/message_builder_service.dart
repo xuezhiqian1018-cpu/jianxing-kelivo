@@ -2352,6 +2352,51 @@ class MessageBuilderService {
         }
       }
     }
+
+    // 简星 v1.22：预设里「对话末尾」位置的板块，作为独立消息压到聊天历史之后。
+    // 这是「自定义注入时机」的真正落点：离输出最近，近因效应最高。
+    // 不夹带任何额外执行规则，格式完全交给预设正文，换任何预设都通用。
+    final postRaw = conversation?.extras[ConversationPromptSettings.presetPostHistoryKey];
+    if (postRaw is String && postRaw.trim().isNotEmpty) {
+      final marker = 'jianxing_preset_post_history';
+      final alreadyThere = apiMessages.any(
+        (m) => m['_presetPostMarker'] == marker,
+      );
+      if (!alreadyThere) {
+        List<dynamic>? decoded;
+        try {
+          decoded = jsonDecode(postRaw) as List<dynamic>;
+        } catch (_) {
+          decoded = null;
+        }
+        if (decoded != null) {
+          final vars = assistant != null
+              ? PromptTransformer.buildPlaceholders(
+                  context: contextProvider,
+                  assistant: assistant,
+                  modelId: modelId,
+                  modelName: modelId,
+                  userNickname: contextProvider.read<UserProvider>().name,
+                  now: promptTime,
+                )
+              : null;
+          for (final item in decoded) {
+            if (item is! Map) continue;
+            final role = item['role'] == 'assistant' ? 'assistant' : 'user';
+            var content = (item['content'] ?? '').toString();
+            if (content.trim().isEmpty) continue;
+            if (vars != null) {
+              content = PromptTransformer.replacePlaceholders(content, vars);
+            }
+            apiMessages.add({
+              'role': role,
+              'content': content,
+              '_presetPostMarker': marker,
+            });
+          }
+        }
+      }
+    }
   }
 
   /// Inject §11 memory rules into the system message.
@@ -2494,19 +2539,29 @@ class MessageBuilderService {
     try {
       final ip = contextProvider.read<InstructionInjectionProvider>();
       await ip.initialize();
-      final prompt = ip.promptFor(
-        assistantId,
-        instructionIds: conversationScoped
-            ? ConversationPromptSettings.fromExtras(
-                conversation?.extras ?? const {},
-              ).instructionIds
-            : null,
-      );
-      if (prompt.isNotEmpty) {
+      final ids = conversationScoped
+          ? ConversationPromptSettings.fromExtras(
+              conversation?.extras ?? const {},
+            ).instructionIds
+          : null;
+      // 简星 v1.22：按注入时机拆分。「按顺序」仍进开头 system（与旧版一致）；
+      // 「放到对话末尾」压到聊天历史之后，吃近因效应。
+      final parts = ip.promptPartsFor(assistantId, instructionIds: ids);
+      if (parts.normal.isNotEmpty) {
         _appendToSystemMessage(
           apiMessages,
-          prompt,
+          parts.normal,
           source: ContextSource.instructionInjection,
+        );
+      }
+      if (parts.end.isNotEmpty) {
+        _appendPostHistoryInstructions(
+          apiMessages,
+          parts.end,
+          kinds: List<String>.filled(
+            parts.end.split('\n\n').length,
+            'instructionInjection',
+          ),
         );
       }
     } catch (_) {}
