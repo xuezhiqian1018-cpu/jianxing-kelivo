@@ -12,7 +12,22 @@ class PresetPrompt {
     this.systemPrompt = false,
     this.position = '按顺序',
     this.note = '',
+    this.tailLocked = false,
+    this.cannotDisable = false,
+    this.markerKey = '',
+    this.injectionDepth = 0,
+    this.injectionMode = 'relative',
   });
+
+  /// 注入时机选项。「对话末尾」作为独立消息压到聊天历史之后。
+  static const String positionNormal = '按顺序';
+  static const String positionDeep = '历史深度';
+  static const String positionEnd = '对话末尾';
+  static const List<String> positionOptions = <String>[
+    positionNormal,
+    positionDeep,
+    positionEnd,
+  ];
 
   final String identifier;
   final String name;
@@ -20,10 +35,19 @@ class PresetPrompt {
   final String role;
   final bool enabled;
   final bool systemPrompt;
-  /// 简星 v1.19：注入位置二选一——「按顺序」或「历史深度」。默认按顺序。
+  /// 简星 v1.19：注入位置。默认「按顺序」，兼容旧的「历史深度」，新增「对话末尾」。
   final String position;
   /// 简星 v1.19：板块备注。
   final String note;
+  /// 简星 v1.22：尾部板块——位置锁定、仅开关、不可拖动。
+  final bool tailLocked;
+  /// 简星 v1.22：不可关（如「输出格式」）。
+  final bool cannotDisable;
+  /// 简星 v1.22：小手机 marker 的原始 key（如 context / thinking），导入保留。
+  final String markerKey;
+  /// 简星 v1.22：小手机 injection 原始字段，导入导出逐字段保留。
+  final int injectionDepth;
+  final String injectionMode;
 
   PresetPrompt copyWith({
     String? identifier,
@@ -34,6 +58,11 @@ class PresetPrompt {
     bool? systemPrompt,
     String? position,
     String? note,
+    bool? tailLocked,
+    bool? cannotDisable,
+    String? markerKey,
+    int? injectionDepth,
+    String? injectionMode,
   }) => PresetPrompt(
     identifier: identifier ?? this.identifier,
     name: name ?? this.name,
@@ -43,6 +72,11 @@ class PresetPrompt {
     systemPrompt: systemPrompt ?? this.systemPrompt,
     position: position ?? this.position,
     note: note ?? this.note,
+    tailLocked: tailLocked ?? this.tailLocked,
+    cannotDisable: cannotDisable ?? this.cannotDisable,
+    markerKey: markerKey ?? this.markerKey,
+    injectionDepth: injectionDepth ?? this.injectionDepth,
+    injectionMode: injectionMode ?? this.injectionMode,
   );
 
   Map<String, dynamic> toJson() => {
@@ -54,18 +88,31 @@ class PresetPrompt {
     'systemPrompt': systemPrompt,
     'position': position,
     'note': note,
+    'tailLocked': tailLocked,
+    'cannotDisable': cannotDisable,
+    'markerKey': markerKey,
+    'injectionDepth': injectionDepth,
+    'injectionMode': injectionMode,
   };
 
-  factory PresetPrompt.fromJson(Map<String, dynamic> j) => PresetPrompt(
-    identifier: (j['identifier'] ?? '').toString(),
-    name: (j['name'] ?? j['identifier'] ?? '条目').toString(),
-    content: (j['content'] ?? '').toString(),
-    role: (j['role'] ?? 'system').toString(),
-    enabled: j['enabled'] is bool ? j['enabled'] as bool : true,
-    systemPrompt: j['systemPrompt'] is bool ? j['systemPrompt'] as bool : false,
-    position: (j['position'] ?? '按顺序').toString(),
-    note: (j['note'] ?? '').toString(),
-  );
+  factory PresetPrompt.fromJson(Map<String, dynamic> j) {
+    final rawPosition = (j['position'] ?? '').toString();
+    return PresetPrompt(
+      identifier: (j['identifier'] ?? '').toString(),
+      name: (j['name'] ?? j['identifier'] ?? '条目').toString(),
+      content: (j['content'] ?? '').toString(),
+      role: (j['role'] ?? 'system').toString(),
+      enabled: j['enabled'] is bool ? j['enabled'] as bool : true,
+      systemPrompt: j['systemPrompt'] is bool ? j['systemPrompt'] as bool : false,
+      position: positionOptions.contains(rawPosition) ? rawPosition : positionNormal,
+      note: (j['note'] ?? '').toString(),
+      tailLocked: j['tailLocked'] is bool ? j['tailLocked'] as bool : false,
+      cannotDisable: j['cannotDisable'] is bool ? j['cannotDisable'] as bool : false,
+      markerKey: (j['markerKey'] ?? '').toString(),
+      injectionDepth: j['injectionDepth'] is int ? j['injectionDepth'] as int : 0,
+      injectionMode: (j['injectionMode'] ?? 'relative').toString(),
+    );
+  }
 }
 
 class PresetItem {
@@ -100,9 +147,11 @@ class PresetItem {
   final int? maxContext;
   final String rawJson;
 
-  /// 简星 v1.19：真正参与注入的条目。
+  /// 简星 v1.19：真正参与「开头 system / 历史前」注入的条目。
   /// - 分组标题（role=group）只是排版分隔，不进任何注入；
-  /// - 位置为「历史深度」的条目排到「按顺序」条目之后——这是位置下拉的真实作用；
+  /// - 位置为「历史深度」的条目排到「按顺序」条目之后——保持旧行为不变；
+  /// - 简星 v1.22：「对话末尾」的条目走独立通道 [postHistoryJson]，不进这里，
+  ///   避免同一段正文既在开头又在末尾出现两份；
   /// - 默认全部「按顺序」时，顺序与旧版完全一致（不改用户已有预设的效果）。
   List<PresetPrompt> get _injectablePrompts {
     final usable = prompts
@@ -110,13 +159,34 @@ class PresetItem {
           (p) =>
               p.enabled &&
               p.content.trim().isNotEmpty &&
-              p.role != 'group',
+              p.role != 'group' &&
+              p.position != PresetPrompt.positionEnd,
         )
         .toList();
-    final normal = usable.where((p) => p.position != '历史深度').toList();
-    final deep = usable.where((p) => p.position == '历史深度').toList();
+    final normal =
+        usable.where((p) => p.position != PresetPrompt.positionDeep).toList();
+    final deep =
+        usable.where((p) => p.position == PresetPrompt.positionDeep).toList();
     return [...normal, ...deep];
   }
+
+  /// 简星 v1.22：位置为「对话末尾」的板块，序列化为按角色注入的帧数组，
+  /// 由 message_builder 作为独立消息压到聊天历史之后（近因效应最高）。
+  String get postHistoryJson => jsonEncode(
+        prompts
+            .where(
+              (p) =>
+                  p.enabled &&
+                  p.content.trim().isNotEmpty &&
+                  p.role != 'group' &&
+                  p.position == PresetPrompt.positionEnd,
+            )
+            .map((p) => {
+                  'role': p.role == 'assistant' ? 'assistant' : 'user',
+                  'content': p.content.trim(),
+                })
+            .toList(),
+      );
 
   /// 已启用条目的正文按顺序拼起来，作为本窗口指令 / 从预设载入的内容。
   String get combinedPrompt =>
@@ -277,6 +347,63 @@ class PresetItem {
     return out;
   }
 
+  /// 简星 v1.22：识别思维链板块。用 id/名字/key 里的通用关键词，不写死任何预设句子。
+  static bool _looksLikeThinking(String identity) {
+    final s = identity.toLowerCase();
+    return s.contains('thinking') ||
+        s.contains('思维链') ||
+        s.contains('思考链');
+  }
+
+  /// 简星 v1.22：新建预设默认板块结构（照小手机预设编辑页，剔除简星没有功能的项目）。
+  /// - 「对话上下文」是分隔条（role=group，不进注入）， Pos=对话末尾 的板块发到历史之后；
+  /// - 尾部板块（世界书·低深度 / 输出格式 / 思维链）位置锁定、仅开关；
+  /// - 输出格式不可关；文风、思维链可点进去改正文。
+  static List<PresetPrompt> defaultNewPresetPrompts() {
+    PresetPrompt block(
+      String identifier,
+      String name, {
+      String content = '',
+      String role = 'system',
+      String position = PresetPrompt.positionNormal,
+      bool enabled = true,
+      bool tailLocked = false,
+      bool cannotDisable = false,
+      String markerKey = '',
+      String note = '',
+    }) =>
+        PresetPrompt(
+          identifier: identifier,
+          name: name,
+          content: content,
+          role: role,
+          enabled: enabled,
+          systemPrompt: role == 'system',
+          position: position,
+          tailLocked: tailLocked,
+          cannotDisable: cannotDisable,
+          markerKey: markerKey,
+          note: note,
+        );
+
+    return <PresetPrompt>[
+      block('worldbookJailbreak', '世界书·越狱', markerKey: 'worldbookJailbreak', note: '最高优先的世界书词条'),
+      block('worldbookHigh', '世界书·高深度', markerKey: 'worldbookHigh', note: '重要世界设定'),
+      block('soul', '对话指令', markerKey: 'soul', note: '本窗口的对话指令'),
+      block('prose', '文风', markerKey: 'prose', note: '写作风格与文笔（可点进去编辑）'),
+      block('userProfile', '用户资料', markerKey: 'userProfile', note: '用户人设'),
+      block('memoryLong', '窗口记忆', markerKey: 'memoryLong', note: '人物关系档案'),
+      block('memoryRecap', '回忆', markerKey: 'memoryRecap', note: '最近上下文'),
+      block('worldbookMedium', '世界书·中深度', markerKey: 'worldbookMedium', note: '背景世界设定'),
+      block('currentPlot', '当前剧情', markerKey: 'currentPlot', note: '当前场景与进展'),
+      // 对话上下文：分隔条，下面的板块作为独立消息发到历史之后。
+      block('context', '对话上下文', role: 'group', markerKey: 'context', note: '历史消息插入点，排在下面的板块发到历史之后'),
+      block('worldbookLow', '世界书·低深度', markerKey: 'worldbookLow', note: '次要背景', tailLocked: true),
+      block('format', '输出格式', markerKey: 'format', note: '输出格式（不可关）', tailLocked: true, cannotDisable: true),
+      block('thinking', '思维链', markerKey: 'thinking', note: '回复前的内心思考（可点进去编辑）', position: PresetPrompt.positionEnd, tailLocked: true),
+    ];
+  }
+
   static double? _num(dynamic v) {
     if (v == null) return null;
     if (v is num) return v.toDouble();
@@ -353,7 +480,16 @@ class PresetItem {
           final specialText = prose.trim().isNotEmpty
               ? prose
               : (thinking.trim().isNotEmpty ? thinking : '');
+          // 简星 v1.22：读取小手机注入时机原始字段，导入导出逐字段保留，不丢。
+          final rawInjection = pm['injection'];
+          final injMap = rawInjection is Map
+              ? Map<String, dynamic>.from(rawInjection)
+              : <String, dynamic>{};
+          final injDepth = injMap['depth'] is int ? injMap['depth'] as int : 0;
+          final injMode = (injMap['position'] ?? 'relative').toString();
+          final markerKey = (pm['key'] ?? '').toString();
           if (specialText.isNotEmpty) {
+            final isThinking = thinking.trim().isNotEmpty;
             prompts.add(PresetPrompt(
               identifier: prose.trim().isNotEmpty
                   ? 'jianxing_prose_style'
@@ -363,17 +499,37 @@ class PresetItem {
               role: role,
               enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
               systemPrompt: role == 'system',
+              // 简星 v1.22：思维链是小手机的「尾部板块」，默认走对话末尾通道，
+              // 让 Gemini 3.8f 这类遵从度低的模型也能读到格式指令（近因效应）。
+              position: isThinking ? PresetPrompt.positionEnd : PresetPrompt.positionNormal,
+              tailLocked: isThinking,
+              markerKey: markerKey,
+              injectionDepth: injDepth,
+              injectionMode: injMode,
             ));
             continue;
           }
           if (pm['type'] == 'marker' || text.trim().isEmpty) continue;
+          final blockName = (pm['name'] ?? identifier).toString();
+          // 简星 v1.22：识别思维链/思考类板块（名字或 id/key 含 thinking / 思维 / 思考 / electric），
+          // 默认走对话末尾，兼容 Gemini 3.8f 这类对开头指令遵从度低的模型。
+          final isThinkingBlock = _looksLikeThinking(
+            '$identifier $blockName $markerKey',
+          ) || text.contains('<electric>') || text.contains('PLANNING_OPEN');
           prompts.add(PresetPrompt(
             identifier: identifier,
-            name: (pm['name'] ?? identifier).toString(),
+            name: blockName,
             content: text,
             role: role,
             enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
             systemPrompt: role == 'system',
+            position: isThinkingBlock
+                ? PresetPrompt.positionEnd
+                : PresetPrompt.positionNormal,
+            tailLocked: isThinkingBlock,
+            markerKey: markerKey,
+            injectionDepth: injDepth,
+            injectionMode: injMode,
           ));
         }
       }
