@@ -2270,24 +2270,32 @@ class MessageBuilderService {
       final sysMessage = <String, dynamic>{'role': 'system', 'content': sys};
       // v1.10：破甲词与预设正文分段打标签。破甲词在最前、预设紧随其后。
       // 面板按标签归类，不再靠字符串找结尾句切分（v1.9 把世界书切进破甲词就是这么坏的）。
+      // 简星 v1.27.8：本窗口没启用系统提示时 sys 就等于破甲词本身（249 字），
+      // 旧写法第二段长度 = sys.length - 破甲词 - 1 = -1，拆段时 substring(250,249)
+      // 直接抛 RangeError，整个生成被中断，且每次重试都一样。这里按实际长度夹取，
+      // 没有预设正文就不再追加空段。
+      final jbLen = (jailbreakPrompt.length + 1).clamp(0, sys.length);
+      final presetLen = sys.length - jbLen;
       ContextSegmentTags.replaceWithSingle(
         sysMessage,
         source: ContextSource.systemPrompt,
-        length: jailbreakPrompt.length + 1,
+        length: jbLen,
         meta: {'jxKind': 'jailbreak'},
       );
-      ContextSegmentTags.append(
-        sysMessage,
-        source: ContextSource.systemPrompt,
-        length: sys.length - jailbreakPrompt.length - 1,
-        meta: {
-          'jxKind': 'preset',
-          // 简星 v1.17.5：带上预设各条目的名字与长度，Token 面板按条目逐条显示，
-          // 对齐参考图「预设·自定义板块」展开后一条条列名字的样式。
-          // 这里只读 JSON 取名字，不改动发给模型的正文一个字符。
-          'jxEntries': _presetEntryBreakdown(conversation),
-        },
-      );
+      if (presetLen > 0) {
+        ContextSegmentTags.append(
+          sysMessage,
+          source: ContextSource.systemPrompt,
+          length: presetLen,
+          meta: {
+            'jxKind': 'preset',
+            // 简星 v1.17.5：带上预设各条目的名字与长度，Token 面板按条目逐条显示，
+            // 对齐参考图「预设·自定义板块」展开后一条条列名字的样式。
+            // 这里只读 JSON 取名字，不改动发给模型的正文一个字符。
+            'jxEntries': _presetEntryBreakdown(conversation),
+          },
+        );
+      }
       apiMessages.insert(0, sysMessage);
     }
 
@@ -3093,7 +3101,7 @@ class MessageBuilderService {
       var offset = 0;
       for (var i = 0; i < parts.length; i++) {
         final len = i == parts.length - 1
-            ? content.length - offset
+            ? (content.length - offset).clamp(0, content.length)
             : parts[i].length + 2; // +2 是 '\n\n' 分隔符
         ContextSegmentTags.append(
           message,
