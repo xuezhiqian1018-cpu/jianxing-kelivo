@@ -447,31 +447,6 @@ class _InstructionInjectionPageState extends State<InstructionInjectionPage> {
                                                             ),
                                                           ],
                                                         ),
-                                                        // 简星 v1.22：说明小字（原排版基础上仅新增这一行）。
-                                                        if (item.note.trim()
-                                                            .isNotEmpty) ...[
-                                                          const SizedBox(
-                                                            height: 5,
-                                                          ),
-                                                          Text(
-                                                            item.note.trim(),
-                                                            maxLines: 1,
-                                                            overflow:
-                                                                TextOverflow
-                                                                    .ellipsis,
-                                                            style: TextStyle(
-                                                              fontSize: 12,
-                                                              color: Theme.of(
-                                                                    context,
-                                                                  )
-                                                                  .colorScheme
-                                                                  .onSurface
-                                                                  .withValues(
-                                                                    alpha: 0.5,
-                                                                  ),
-                                                            ),
-                                                          ),
-                                                        ],
                                                         const SizedBox(
                                                           height: 8,
                                                         ),
@@ -816,34 +791,6 @@ class _InstructionInjectionEditSheetState
               decoration: InputDecoration(
                 labelText: l10n.instructionInjectionGroupLabel,
                 hintText: l10n.instructionInjectionGroupHint,
-                filled: true,
-                fillColor: context.appColors.surfaceFill,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: cs.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: cs.primary.withValues(alpha: 0.5),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _noteController,
-              decoration: InputDecoration(
-                labelText: '说明',
-                hintText: '一句话说明这条指令是做什么的',
                 filled: true,
                 fillColor: context.appColors.surfaceFill,
                 border: OutlineInputBorder(
