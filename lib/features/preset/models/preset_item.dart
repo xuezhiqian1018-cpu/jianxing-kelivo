@@ -241,6 +241,7 @@ class PresetItem {
     this.rawJson = '',
     this.group = '',
     this.regexRules = const <PresetRegexRule>[],
+    this.structUpgrade = 0,
   });
 
   final String id;
@@ -259,6 +260,9 @@ class PresetItem {
   final String rawJson;
   /// 简星 v1.23：预设级正则（仅本预设生效），导入导出逐字段保留。
   final List<PresetRegexRule> regexRules;
+  /// 简星 v1.27：结构升级标记。0=旧预设（缺注入时机结构板块），1=已一次性补齐。
+  /// 只补缺失的结构板块，绝不覆盖/复活用户删掉或改过的正文，升级一次即落盘。
+  final int structUpgrade;
 
   /// 简星 v1.19：真正参与「开头 system / 历史前」注入的条目。
   /// - 分组标题（role=group）只是排版分隔，不进任何注入；
@@ -351,6 +355,7 @@ class PresetItem {
     int? maxTokens,
     int? maxContext,
     List<PresetRegexRule>? regexRules,
+    int? structUpgrade,
   }) => PresetItem(
     id: id,
     name: name ?? this.name,
@@ -366,6 +371,7 @@ class PresetItem {
     maxContext: maxContext ?? this.maxContext,
     rawJson: rawJson,
     regexRules: regexRules ?? this.regexRules,
+    structUpgrade: structUpgrade ?? this.structUpgrade,
   );
 
   Map<String, dynamic> toJson() => {
@@ -383,6 +389,7 @@ class PresetItem {
     if (maxContext != null) 'maxContext': maxContext,
     'rawJson': rawJson,
     'regexRules': regexRules.map((r) => r.toJson()).toList(),
+    'structUpgrade': structUpgrade,
   };
 
   factory PresetItem.fromJson(Map<String, dynamic> j) {
@@ -441,7 +448,84 @@ class PresetItem {
       maxContext: maxContext ?? _int(raw['maxContext']),
       rawJson: rawJson,
       regexRules: regexRules,
+      structUpgrade: j['structUpgrade'] is int ? j['structUpgrade'] as int : 0,
     );
+  }
+
+  /// 简星 v1.27：旧预设一次性结构升级。
+  /// 从原始导入底稿重建「自定义注入时机板块」结构骨架（插入点/尾部/锁/说明小字），
+  /// 只补当前缺失的 marker 板块，绝不覆盖用户已改过的正文、开关、role，
+  /// 也不复活用户删掉的条目。升级后 structUpgrade=1，下次启动不再重跑。
+  static PresetItem upgradeStructure(PresetItem old) {
+    if (old.structUpgrade >= 1) return old;
+    final raw = old.rawJson.trim();
+    if (raw.isEmpty) return old.copyWith(structUpgrade: 1);
+    try {
+      final fresh = parseTavern(raw, 'upg');
+      PresetItem? ref;
+      for (final it in fresh) {
+        if (it.name == old.name) { ref = it; break; }
+      }
+      ref ??= fresh.length == 1 ? fresh.first : null;
+      if (ref == null) return old.copyWith(structUpgrade: 1);
+
+      // 现有条目的 identifier / markerKey 集合：一个都不动。
+      final existIds = old.prompts.map((p) => p.identifier).toSet();
+      final existMarkers = old.prompts
+          .where((p) => p.markerKey.isNotEmpty)
+          .map((p) => p.markerKey)
+          .toSet();
+      final merged = <PresetPrompt>[...old.prompts];
+
+      // 只补「结构板块」(markerKey 在锚点清单里) 且当前确实没有的。
+      // 顺序：插入到参考底稿里它应在的位置——插点卡片放在第一个尾部板块之前。
+      for (final fp in ref.prompts) {
+        if (fp.markerKey.isEmpty || !markerAnchors.containsKey(fp.markerKey)) continue;
+        if (existMarkers.contains(fp.markerKey)) continue;
+        final item = PresetPrompt(
+          identifier: fp.identifier,
+          name: fp.name,
+          content: fp.content,
+          role: fp.role,
+          enabled: fp.enabled,
+          systemPrompt: fp.systemPrompt,
+          position: fp.position,
+          note: fp.note,
+          tailLocked: fp.tailLocked,
+          cannotDisable: fp.cannotDisable,
+          markerKey: fp.markerKey,
+          injectionDepth: fp.injectionDepth,
+          injectionMode: fp.injectionMode,
+        );
+        // 尾部板块放到「对话上下文」插入点之后；其它结构板块放到末尾区之前。
+        int insertAt = merged.length;
+        final ctxIdx = merged.indexWhere((x) => x.markerKey == 'context');
+        if (fp.tailLocked) {
+          if (ctxIdx >= 0) insertAt = ctxIdx + 1;
+        }
+        // 保持与参考底稿相同的相对次序：若上一结构板块已在 merged 中，跟在它后面。
+        final refIdx = ref.prompts.indexOf(fp);
+        for (int k = refIdx - 1; k >= 0; k--) {
+          final prev = ref.prompts[k];
+          if (prev.markerKey.isEmpty) continue;
+          final at = merged.indexWhere((x) => x.markerKey == prev.markerKey);
+          if (at >= 0) { insertAt = at + 1; break; }
+        }
+        merged.insert(insertAt.clamp(0, merged.length), item);
+        existIds.add(item.identifier);
+        existMarkers.add(item.markerKey);
+      }
+
+      // 正则：旧预设若一条都没有，从底稿补；用户已建（含故意清空）则不动。
+      final rules = old.regexRules.isEmpty ? ref.regexRules : old.regexRules;
+      return old.copyWith(
+        prompts: merged,
+        regexRules: rules,
+        structUpgrade: 1,
+      );
+    } catch (_) {
+      return old.copyWith(structUpgrade: 1);
+    }
   }
 
   /// 简星：小手机预设里有些板块 type=marker、content 为空，
