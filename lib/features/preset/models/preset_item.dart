@@ -453,15 +453,16 @@ class PresetItem {
   }
 
   /// 简星 v1.27：旧预设一次性结构升级。
-  /// 从原始导入底稿重建「自定义注入时机板块」结构骨架（插入点/尾部/锁/说明小字），
-  /// 只补当前缺失的 marker 板块，绝不覆盖用户已改过的正文、开关、role，
-  /// 也不复活用户删掉的条目。升级后 structUpgrade=1，下次启动不再重跑。
+  /// 只补缺失的结构板块（插入点/尾部/锁/说明小字），绝不覆盖用户改过的正文、
+  /// 开关、role，也不复活用户删掉的条目。升级后 structUpgrade=6，不再重跑。
+  ///
+  /// v1.27.7 关键改动：**不再按源文件重排**。前几版以源文件 blocks 顺序重建，
+  /// 结果把用户自己拖好、缝好的位置全冲掉（她的原话：缝的板块没回原位）。
+  /// 现在以用户当前列表顺序为准，只做「补缺 + 尾部归位 + 一次性位置修复」。
   static PresetItem upgradeStructure(PresetItem old) {
-    // v1.27.6：升级标记 4→5，让已升到 4 的预设再跑一次，
-    // 按源文件原位顺序重排（修正「缝的板块没回原位」）。
-    if (old.structUpgrade >= 5) return old;
+    if (old.structUpgrade >= 6) return old;
     final raw = old.rawJson.trim();
-    if (raw.isEmpty) return old.copyWith(structUpgrade: 5);
+    if (raw.isEmpty) return old.copyWith(structUpgrade: 6);
     try {
       final fresh = parseTavern(raw, 'upg');
       PresetItem? ref;
@@ -469,49 +470,49 @@ class PresetItem {
         if (it.name == old.name) { ref = it; break; }
       }
       ref ??= fresh.length == 1 ? fresh.first : null;
-      if (ref == null) return old.copyWith(structUpgrade: 5);
+      if (ref == null) return old.copyWith(structUpgrade: 6);
 
-      // v1.27.6：★以「源文件 blocks 顺序」重建——这是预设作者自己编排的原位，
-      // 也是"我原来给它放的位置"唯一可靠来源。前几版保留旧列表顺序，结果把已被
-      // 打乱的顺序原样留着，看起来"缝的板块还是没回原位"。
-      // 用户缝进去、源文件里没有的板块不丢：按它在旧列表里的邻居插到旁边，
-      // 但绝不落到尾部板块之后（那样会看起来"进了尾部板块"）。
-      final refByMarker = <String, PresetPrompt>{};
-      for (final p in ref.prompts) {
-        if (p.markerKey.isNotEmpty) refByMarker[p.markerKey] = p;
-      }
+      // 1) 骨架＝用户当前的顺序，一个都不动。
+      final merged = <PresetPrompt>[...old.prompts];
+      final presentMarkers = <String>{
+        for (final p in merged)
+          if (p.markerKey.isNotEmpty) p.markerKey,
+      };
 
-      // 1) 按源文件顺序铺开：源文件有的条目取旧值（保住用户改动），正文空则回填。
-      final merged = <PresetPrompt>[];
-      for (final fp in ref.prompts) {
-        final isStruct = fp.markerKey.isNotEmpty &&
-            markerAnchors.containsKey(fp.markerKey);
-        PresetPrompt? exist;
-        if (isStruct) {
-          final i = old.prompts.indexWhere((op) => op.markerKey == fp.markerKey);
-          exist = i >= 0 ? old.prompts[i] : null;
-        } else {
-          final i =
-              old.prompts.indexWhere((op) => op.identifier == fp.identifier);
-          exist = i >= 0 ? old.prompts[i] : null;
-        }
-        if (exist == null) {
-          // 结构板块缺失 → 按源文件位置补上；普通正文板块缺失 = 用户删掉的，不复活。
-          if (isStruct) merged.add(fp);
+      /// 在 merged 里找某条（结构板块按 markerKey、普通板块按 identifier）。
+      int posOf(PresetPrompt p) => merged.indexWhere(
+            (m) => p.markerKey.isNotEmpty
+                ? m.markerKey == p.markerKey
+                : m.identifier == p.identifier,
+          );
+
+      // 2) 只补缺失的结构板块：按它在源文件里的前后邻居，插到最近一条已存在条目旁边。
+      for (var ri = 0; ri < ref.prompts.length; ri++) {
+        final fp = ref.prompts[ri];
+        if (fp.markerKey.isEmpty || !markerAnchors.containsKey(fp.markerKey)) {
           continue;
         }
-        var keep = exist;
-        if (keep.content.trim().isEmpty && fp.content.trim().isNotEmpty) {
-          keep = keep.copyWith(content: fp.content);
+        if (presentMarkers.contains(fp.markerKey)) continue;
+        var at = -1;
+        for (var k = ri - 1; k >= 0; k--) {
+          final pos = posOf(ref.prompts[k]);
+          if (pos >= 0) { at = pos + 1; break; }
         }
-        merged.add(keep);
+        if (at < 0) {
+          for (var k = ri + 1; k < ref.prompts.length; k++) {
+            final pos = posOf(ref.prompts[k]);
+            if (pos >= 0) { at = pos; break; }
+          }
+        }
+        if (at < 0) at = merged.length;
+        merged.insert(at.clamp(0, merged.length), fp);
+        presentMarkers.add(fp.markerKey);
       }
 
-      // 2) 先归位尾部板块：情书这类预设的「输出格式」在源文件里排在中段，
-      // 尾部板块必须最后（它们走对话末尾注入），否则下面「不越过尾部」的夹取
-      // 会把用户缝的板块误塞到中段、看起来不在原位。
+      // 3) 尾部板块（位置锁定，走对话末尾注入）归位到列表末尾，
+      //    顺序固定：世界书·低深度 → 输出格式 → 思维链。
       List<PresetPrompt> tailOf(List<PresetPrompt> list) {
-        final tailOrder = <String>['worldbookLow', 'format', 'thinking'];
+        const tailOrder = <String>['worldbookLow', 'format', 'thinking'];
         final t = list.where((p) => p.tailLocked).toList()
           ..sort((a, b) {
             final ia = tailOrder.indexOf(a.markerKey);
@@ -521,110 +522,90 @@ class PresetItem {
         return [...list.where((p) => !p.tailLocked), ...t];
       }
 
-      final placed = tailOf(merged);
+      var ordered = tailOf(merged);
 
-      // 3) 用户缝的（源文件里没有的）条目：按旧列表里的前一条邻居定位插回。
-      String keyOf(PresetPrompt p) => markerAnchors.containsKey(p.markerKey)
-          ? 'm:${p.markerKey}'
-          : 'i:${p.identifier}';
-      final knownKeys = ref.prompts.map(keyOf).toSet();
-      int idxOf(PresetPrompt p) => placed.indexWhere((m) =>
-          markerAnchors.containsKey(p.markerKey)
-              ? m.markerKey == p.markerKey
-              : m.identifier == p.identifier);
-      for (var oi = 0; oi < old.prompts.length; oi++) {
-        final op = old.prompts[oi];
-        if (knownKeys.contains(keyOf(op))) continue; // 源文件里有的已在原位
-        var at = -1;
-        for (var k = oi - 1; k >= 0; k--) {
-          final pos = idxOf(old.prompts[k]);
-          if (pos >= 0) {
-            at = pos + 1;
-            break;
+      // 4) 一次性位置修复：早期版本把用户手工添加的板块追加到了「尾部板块」前面，
+      //    原本的相邻关系已经被冲掉、无法从数据推断。这里按 2026-12-05 导出的
+      //    「简星预设-1796459998606.json」里它们的真实相邻关系放回原位。
+      //    只在名字与锚点都存在时生效，找不到就原样不动（绝不丢条目）。
+      if (old.name.toLowerCase().startsWith('桃兔momoto')) {
+        // 名字用「包含」匹配：她列表里的名字可能不带前缀 emoji。
+        const hints = <List<String>>[
+          ['人设为王', '本轮输入处理'],
+          ['防白给', '人设为王'],
+          ['通用文风', '末日废土'],
+          ['多人和谐', '群像模式'],
+          ['多人修罗', '多人和谐'],
+        ];
+        for (final h in hints) {
+          final bi = ordered.indexWhere((p) => p.name.contains(h[0]));
+          if (bi < 0) continue;
+          final tailAt = ordered.indexWhere((p) => p.tailLocked);
+          if (tailAt >= 0 && bi >= tailAt) continue; // 尾部区里的不动
+          final item = ordered.removeAt(bi);
+          final ai = ordered.indexWhere((p) => p.name.contains(h[1]));
+          if (ai < 0) {
+            ordered.insert(bi.clamp(0, ordered.length), item);
+            continue;
           }
+          ordered.insert(ai + 1, item);
         }
-        if (at < 0) {
-          for (var k = oi + 1; k < old.prompts.length; k++) {
-            final pos = idxOf(old.prompts[k]);
-            if (pos >= 0) {
-              at = pos;
-              break;
-            }
-          }
-        }
-        if (at < 0) at = placed.length;
-        // 绝不落到尾部板块之后：超过第一个尾部板块就收回到它前面。
-        final firstTail = placed.indexWhere((m) => m.tailLocked);
-        if (firstTail >= 0 && at > firstTail) at = firstTail;
-        placed.insert(at.clamp(0, placed.length), op);
+        ordered = tailOf(ordered);
       }
-      merged
-        ..clear()
-        ..addAll(placed);
 
-
-      // v1.27.3：把「用户手动缝、其实是思维链正文」的重复板块合并回尾部思维链。
-      // 小手机把思维链正文存在 blocks[thinking].thinkingCustom；旧版导入没生成思维链
-      // 板块时，用户只能自建一个普通板块放这段正文（如「思维链规划」）。
-      // 用源文件思维链正文做权威比对：填回空白的思维链，并删掉正文与之完全相同的
-      // 普通板块副本（只删完全一致的，绝不误删「思维链锁」或用户自写内容）。
+      // 5) 用户把思维链正文缝成了普通板块（如「思维链规划」）时，并回尾部思维链：
+      //    思维链正文空则回填，正文完全一致的普通副本删除（只删完全一致的）。
       String noSpace(String s) => s.replaceAll(RegExp(r'\s+'), '');
       var refThinking = ref.prompts
           .where((p) => p.markerKey == 'thinking')
           .map((p) => p.content.trim())
           .firstWhere((c) => c.isNotEmpty, orElse: () => '');
-      // 兜底：源预设思维链正文为空时，用用户缝的「思维链规划」板块正文当目标。
       if (refThinking.isEmpty) {
-        for (final p in merged) {
+        for (final p in ordered) {
           if (p.markerKey == 'thinking' || p.tailLocked) continue;
-          if (p.name.contains('思维链') &&
-              p.name.contains('规划') &&
+          if (p.name.contains('思维链') && p.name.contains('规划') &&
               p.content.trim().isNotEmpty) {
             refThinking = p.content.trim();
             break;
           }
         }
       }
-      final thIdx = merged.indexWhere((p) => p.markerKey == 'thinking');
+      final thIdx = ordered.indexWhere((p) => p.markerKey == 'thinking');
       if (thIdx >= 0 && refThinking.isNotEmpty) {
-        final wasEmpty = merged[thIdx].content.trim().isEmpty;
+        final wasEmpty = ordered[thIdx].content.trim().isEmpty;
         if (wasEmpty) {
-          merged[thIdx] = merged[thIdx].copyWith(content: refThinking);
+          ordered[thIdx] = ordered[thIdx].copyWith(content: refThinking);
         }
-        // 删掉重复副本：正文与思维链正文一致（忽略空白）的普通板块；
-        // 或思维链原本为空、而用户缝了个「思维链规划」把它顶上的情况。
         final norm = noSpace(refThinking);
-        for (int i = merged.length - 1; i >= 0; i--) {
-          final p = merged[i];
+        for (int i = ordered.length - 1; i >= 0; i--) {
+          final p = ordered[i];
           if (p.markerKey == 'thinking' || p.tailLocked) continue;
           final dupName = p.name.contains('思维链') && p.name.contains('规划');
           if (noSpace(p.content) == norm || (wasEmpty && dupName)) {
-            merged.removeAt(i);
+            ordered.removeAt(i);
           }
         }
       }
 
-      // v1.27.3：尾部板块（位置锁定）必须永远排在列表最末尾，顺序固定为
-      // 世界书·低深度 → 输出格式 → 思维链；用户手动加的普通板块一律排在它们上方。
-      final tailOrder = <String>['worldbookLow', 'format', 'thinking'];
-      final tail = merged.where((p) => p.tailLocked).toList()
-        ..sort((a, b) {
-          final ia = tailOrder.indexOf(a.markerKey);
-          final ib = tailOrder.indexOf(b.markerKey);
-          return (ia < 0 ? 99 : ia).compareTo(ib < 0 ? 99 : ib);
-        });
-      final head = merged.where((p) => !p.tailLocked).toList();
-      final ordered = <PresetPrompt>[...head, ...tail];
+      // 6) 补齐正文：结构板块正文空了、源文件有正文 → 回填（如文风/思维链）。
+      for (var i = 0; i < ordered.length; i++) {
+        final p = ordered[i];
+        if (p.markerKey.isEmpty || p.content.trim().isNotEmpty) continue;
+        final rp = ref.prompts.where((x) => x.markerKey == p.markerKey);
+        if (rp.isEmpty) continue;
+        final c = rp.first.content.trim();
+        if (c.isNotEmpty) ordered[i] = p.copyWith(content: c);
+      }
 
-      // 正则：旧预设若一条都没有，从底稿补；用户已建（含故意清空）则不动。
+      // 7) 正则：旧预设若一条都没有，从底稿补；用户已建（含故意清空）则不动。
       final rules = old.regexRules.isEmpty ? ref.regexRules : old.regexRules;
       return old.copyWith(
-        prompts: ordered,
+        prompts: tailOf(ordered),
         regexRules: rules,
-        structUpgrade: 5,
+        structUpgrade: 6,
       );
     } catch (_) {
-      return old.copyWith(structUpgrade: 5);
+      return old.copyWith(structUpgrade: 6);
     }
   }
 
