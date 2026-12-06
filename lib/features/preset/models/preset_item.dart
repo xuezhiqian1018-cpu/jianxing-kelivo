@@ -500,19 +500,21 @@ class PresetItem {
 
       // 补缺失的结构板块：按底稿里的相对位置，插到「它前面最近的、已经在列表里的
       // 条目」之后；前面一条都找不到才放最前。这样用户现有顺序完全不动。
+      // 用非空的局部引用，避免在闭包里访问 PresetItem? 导致类型提升失效。
+      final refList = ref.prompts;
       bool sameKey(PresetPrompt a, PresetPrompt b) =>
           markerAnchors.containsKey(a.markerKey)
               ? a.markerKey == b.markerKey
               : a.identifier == b.identifier;
-      for (final fp in ref.prompts) {
+      for (final fp in refList) {
         final isStruct = fp.markerKey.isNotEmpty &&
             markerAnchors.containsKey(fp.markerKey);
         if (!isStruct) continue;
         if (merged.any((m) => m.markerKey == fp.markerKey)) continue;
         var at = 0;
-        final ri = ref.prompts.indexOf(fp);
+        final ri = refList.indexOf(fp);
         for (int k = ri - 1; k >= 0; k--) {
-          final idx = merged.indexWhere((m) => sameKey(m, ref.prompts[k]));
+          final idx = merged.indexWhere((m) => sameKey(m, refList[k]));
           if (idx >= 0) {
             at = idx + 1;
             break;
