@@ -1807,7 +1807,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                           _prompts[idx].copyWith(content: v, thinkingCustom: '');
                     }
                   },
-                  maxLines: 8,
+                  maxLines: 4,
                   decoration: InputDecoration(
                     hintText: '思维链正文（可用 {{char}}）',
                     hintStyle: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
