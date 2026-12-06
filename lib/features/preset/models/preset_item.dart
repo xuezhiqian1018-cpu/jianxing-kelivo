@@ -514,6 +514,25 @@ class PresetItem {
     'worldbookLow', 'format', 'thinking',
   };
 
+  /// 简星 v1.24：0631 截图里每个结构板块下面的「说明小字」原文。
+  /// 这是界面固定的板块说明（跟预设正文无关），导入预设时也要按 key 带上，
+  /// 否则导入后卡片下面一片空白，跟截图不一致。用户明确要求「这个板块下面的小字也要」。
+  static const Map<String, String> markerNotes = <String, String>{
+    'worldbookJailbreak': '最高优先的世界书词条',
+    'worldbookHigh': '重要世界设定',
+    'soul': '角色的核心设定与台词范例',
+    'prose': '叙事文风（可选内建文风或自定义；空＝沿用此时此刻的文风设定）',
+    'userProfile': '你的个人资料与近期事实',
+    'memoryLong': '长期记忆：重要事实与承诺',
+    'memoryRecap': '近期对话总结 / 记忆管理器检索出的相关往事',
+    'worldbookMedium': '背景世界设定',
+    'currentPlot': '本段对话的情节摘要',
+    'context': '历史消息插入点。排在它下面的板块会作为独立消息（可设 user/assistant/system）发到历史之后',
+    'worldbookLow': '细节世界设定',
+    'format': '[EXEC] 散文输出规则 / 字数 / [PROSE_FMT]（不可关）',
+    'thinking': '回复前的内心思考',
+  };
+
   /// 简星 v1.22：新建预设默认板块结构（照小手机预设编辑页，剔除简星没有功能的项目）。
   /// - 「对话上下文」是分隔条（role=group，不进注入）， Pos=对话末尾 的板块发到历史之后；
   /// - 尾部板块（世界书·低深度 / 输出格式 / 思维链）位置锁定、仅开关；
@@ -550,18 +569,18 @@ class PresetItem {
       block('worldbookJailbreak', '世界书·越狱', markerKey: 'worldbookJailbreak', note: '最高优先的世界书词条', cannotDisable: true),
       block('worldbookHigh', '世界书·高深度', markerKey: 'worldbookHigh', note: '重要世界设定', cannotDisable: true),
       block('soul', '对话指令', markerKey: 'soul', note: '角色的核心设定与台词范例', cannotDisable: true),
-      block('prose', '文风', markerKey: 'prose', note: '叙事文风（可点进去编辑）', cannotDisable: true),
+      block('prose', '文风', markerKey: 'prose', note: '叙事文风（可选内建文风或自定义；空＝沿用此时此刻的文风设定）', cannotDisable: true),
       // 0631 截图：这几条是「开关」（可开关、可拖动）。
       block('userProfile', '用户资料', markerKey: 'userProfile', note: '你的个人资料与近期事实'),
       block('memoryLong', '窗口记忆', markerKey: 'memoryLong', note: '长期记忆：重要事实与承诺'),
-      block('memoryRecap', '回忆', markerKey: 'memoryRecap', note: '近期对话总结 / 相关往事'),
+      block('memoryRecap', '回忆', markerKey: 'memoryRecap', note: '近期对话总结 / 记忆管理器检索出的相关往事'),
       block('worldbookMedium', '世界书·中深度', markerKey: 'worldbookMedium', note: '背景世界设定'),
       block('currentPlot', '当前剧情', markerKey: 'currentPlot', note: '本段对话的情节摘要'),
       // 对话上下文：独立插入点（role=group），下面的板块作为独立消息发到历史之后。
       block('context', '对话上下文', role: 'group', markerKey: 'context', note: '历史消息插入点。排在它下面的板块会作为独立消息（可设 user/assistant/system）发到历史之后'),
       // 0631「尾部板块（位置锁定，仅开关）」：世界书·低深度 / 输出格式 / 思维链。
       block('worldbookLow', '世界书·低深度', markerKey: 'worldbookLow', note: '细节世界设定', tailLocked: true),
-      block('format', '输出格式', markerKey: 'format', note: '[EXEC] 散文输出规则 / 字数（不可关）', tailLocked: true, cannotDisable: true),
+      block('format', '输出格式', markerKey: 'format', note: '[EXEC] 散文输出规则 / 字数 / [PROSE_FMT]（不可关）', tailLocked: true, cannotDisable: true),
       block('thinking', '思维链', markerKey: 'thinking', note: '回复前的内心思考', position: PresetPrompt.positionEnd, tailLocked: true),
     ];
   }
@@ -671,12 +690,18 @@ class PresetItem {
               role: structRole,
               enabled: markerEnabled,
               systemPrompt: structRole == 'system',
-              position: markerKey == 'thinking'
+              // 0631「对话上下文」插入点下面的尾部板块（世界书·低深度/输出格式/
+              // 思维链）全部按「对话末尾」注入，作为独立消息压到历史之后，
+              // 与截图小字「排在它下面的板块会作为独立消息发到历史之后」严格一致。
+              // 插入点上面的板块保持「按顺序」，仍走前面的系统提示词。
+              position: tail
                   ? PresetPrompt.positionEnd
                   : PresetPrompt.positionNormal,
               tailLocked: tail,
               cannotDisable: locked,
               markerKey: markerKey,
+              // 0631 截图板块下面的说明小字：按 key 用界面固定原文，导入也带上。
+              note: markerNotes[markerKey] ?? '',
               injectionDepth: injDepth,
               injectionMode: injMode,
             ));
