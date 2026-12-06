@@ -705,10 +705,17 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     _toast('已生成副本');
   }
 
+  /// v1.27.4：第一个「尾部板块」的下标；没有尾部板块就是列表长度。
+  /// 新增板块一律落在这里，保证新板块在尾部板块上方，不会混进尾部板块区。
+  int _firstTailIndex() {
+    final i = _prompts.indexWhere((p) => p.tailLocked);
+    return i < 0 ? _prompts.length : i;
+  }
+
   /// 在指定位置下方插入空白板块（分组用 role=group，正文不进注入）。
   void _insertBlank(int index, {bool group = false}) {
     _pushUndo();
-    final id = 'custom_${DateTime.now().microsecondsSinceEpoch}';
+    final id = 'custom_${DateTime.microsecondsSinceEpoch}';
     final blank = PresetPrompt(
       identifier: id,
       name: group ? '新分组' : '新板块',
@@ -717,7 +724,10 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
       enabled: true,
     );
     setState(() {
-      _prompts.insert(index + 1, blank);
+      final tailAt = _firstTailIndex();
+      // 插到列表末尾、或插点会越过尾部板块区 → 改成插在尾部板块之前。
+      final at = (index + 1 >= tailAt) ? tailAt : index + 1;
+      _prompts.insert(at.clamp(0, _prompts.length), blank);
       _expandedIds.add(id);
     });
   }
@@ -1342,13 +1352,18 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     );
     if (ok == true && mounted) {
       _pushUndo();
-      setState(() => _prompts.add(PresetPrompt(
-        identifier: 'custom_${DateTime.now().microsecondsSinceEpoch}',
-        name: nameCtrl.text.trim().isEmpty ? '新条目' : nameCtrl.text.trim(),
-        content: '',
-        role: 'system',
-        enabled: true,
-      )));
+      setState(() {
+        final item = PresetPrompt(
+          identifier: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+          name: nameCtrl.text.trim().isEmpty ? '新条目' : nameCtrl.text.trim(),
+          content: '',
+          role: 'system',
+          enabled: true,
+        );
+        // v1.27.4：新增条目插在尾部板块上方，不落进尾部板块区。
+        final tailAt = _firstTailIndex();
+        _prompts.insert(tailAt.clamp(0, _prompts.length), item);
+      });
     }
   }
 
