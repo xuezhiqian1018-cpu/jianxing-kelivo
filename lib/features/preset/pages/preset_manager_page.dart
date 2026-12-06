@@ -584,6 +584,16 @@ class PresetDetailPage extends StatefulWidget {
 class _PresetDetailPageState extends State<PresetDetailPage> {
   late String _name = widget.preset.name;
   late List<PresetPrompt> _prompts = List<PresetPrompt>.from(widget.preset.prompts);
+  /// 简星 v1.23：预设级正则（仅本预设生效）。
+  late List<PresetRegexRule> _regexRules =
+      List<PresetRegexRule>.from(widget.preset.regexRules);
+  /// 简星 v1.23：思维链自定义内容输入框（持久 controller，避免 rebuild 丢字）。
+  late final TextEditingController _thinkingCtrl = TextEditingController(
+    text: widget.preset.prompts
+        .where((p) => p.markerKey == 'thinking')
+        .map((p) => p.thinkingCustom)
+        .firstWhere((_) => true, orElse: () => ''),
+  );
   /// 简星 v1.18.7：条目搜索（名称 + 正文 + 备注实时过滤）。
   String _search = '';
   final _searchCtrl = TextEditingController();
@@ -621,6 +631,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     _presCtrl.dispose();
     _maxTokCtrl.dispose();
     _maxCtxCtrl.dispose();
+    _thinkingCtrl.dispose();
     super.dispose();
   }
 
@@ -786,6 +797,101 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     }
   }
 
+  /// 思维链来源下拉：跟随全局 / 自定义。
+  Future<void> _pickThinkingMode(int index) async {
+    final p = _prompts[index];
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('思维链来源'),
+        children: PresetPrompt.thinkingModes.map((opt) {
+          final on = p.thinkingMode == opt;
+          return SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, opt),
+            child: Row(
+              children: [
+                Text(opt, style: const TextStyle(fontSize: 15)),
+                const Spacer(),
+                if (on)
+                  Icon(Icons.radio_button_checked, size: 18, color: Theme.of(ctx).colorScheme.primary)
+                else
+                  Icon(Icons.radio_button_unchecked, size: 18, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+    if (picked != null && picked != p.thinkingMode && mounted) {
+      _pushUndo();
+      setState(() => _prompts[index] = p.copyWith(thinkingMode: picked));
+    }
+  }
+
+  /// 0631：正则区——新建/编辑一条正则（仅本预设生效）。
+  Future<void> _editRegex(int index) async {
+    final isNew = index < 0;
+    final cur = isNew
+        ? const PresetRegexRule(id: '', name: '')
+        : _regexRules[index];
+    final nameCtrl = TextEditingController(text: cur.name);
+    final patternCtrl = TextEditingController(text: cur.pattern);
+    final replCtrl = TextEditingController(text: cur.replacement);
+    final flagsCtrl = TextEditingController(text: cur.flags);
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isNew ? '添加正则' : '编辑正则'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(hintText: '规则名'), autofocus: true),
+              const SizedBox(height: 8),
+              TextField(controller: patternCtrl, decoration: const InputDecoration(hintText: '匹配正则'), maxLines: 3),
+              const SizedBox(height: 8),
+              TextField(controller: replCtrl, decoration: const InputDecoration(hintText: '替换为（支持 $1 捕获组）'), maxLines: 3),
+              const SizedBox(height: 8),
+              TextField(controller: flagsCtrl, decoration: const InputDecoration(hintText: '标志（如 gi，可空）')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('保存')),
+        ],
+      ),
+    );
+    if (result == true && mounted) {
+      final rule = PresetRegexRule(
+        id: cur.id.isEmpty
+            ? 'rx_${DateTime.now().microsecondsSinceEpoch}'
+            : cur.id,
+        name: nameCtrl.text.trim(),
+        pattern: patternCtrl.text,
+        replacement: replCtrl.text,
+        flags: flagsCtrl.text.trim(),
+        enabled: cur.enabled,
+        applyOnDisplay: cur.applyOnDisplay,
+        applyOnPrompt: cur.applyOnPrompt,
+        role: cur.role,
+        scene: cur.scene,
+        order: cur.order,
+      );
+      setState(() {
+        if (isNew) {
+          _regexRules.add(rule);
+        } else {
+          _regexRules[index] = rule;
+        }
+      });
+    }
+    nameCtrl.dispose();
+    patternCtrl.dispose();
+    replCtrl.dispose();
+    flagsCtrl.dispose();
+  }
+
   /// 卡片「…」菜单：多选（从这条开始）/在下方新建空白板块/在下方新建分组/写备注/删除。
   Future<void> _showCardMenu(int index) async {
     final cs = Theme.of(context).colorScheme;
@@ -799,6 +905,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
             _sheetAction(ctx, Lucide.ListChecks, '多选（从这条开始）', 'multi'),
             _sheetAction(ctx, Lucide.Plus, '在下方新建空白板块', 'blank'),
             _sheetAction(ctx, Lucide.FolderPlus, '在下方新建分组', 'group'),
+            _sheetAction(ctx, Lucide.Copy, '复制此板块', 'copy'),
             _sheetAction(ctx, Lucide.FileText, '写备注', 'note'),
             _sheetAction(
               ctx, Lucide.Trash2, '删除', 'delete',
@@ -822,6 +929,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
         break;
       case 'group':
         _insertBlank(index, group: true);
+        break;
+      case 'copy':
+        _duplicatePrompt(index);
         break;
       case 'note':
         _editNote(index);
@@ -945,6 +1055,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     maxTokens: int.tryParse(_maxTokCtrl.text.trim()),
     maxContext: int.tryParse(_maxCtxCtrl.text.trim()),
     rawJson: widget.preset.rawJson,
+    regexRules: _regexRules,
   );
 
   /// 详情页右上角「保存」。
@@ -1354,6 +1465,68 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
             ),
           );
 
+    // 0631：「⇅对话上下文」独立插入点卡片——无 role 下拉、无开关，只有更多按钮。
+    // 排在它下面的尾部板块会作为独立消息发到历史之后。
+    if (p.markerKey == 'context') {
+      return Padding(
+        key: ValueKey('preset-prompt-${p.identifier}'),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Container(
+          decoration: BoxDecoration(
+            color: cs.surfaceContainerHighest.withValues(alpha: .6),
+            border: Border.all(color: cardBorder),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Lucide.ChevronsUpDown, size: 16, color: cs.onSurfaceVariant),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '对话上下文',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: AppFontWeights.emphasis,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        p.note.trim().isEmpty
+                            ? '历史消息插入点。排在它下面的板块会作为独立消息发到历史之后'
+                            : p.note,
+                        style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant, height: 1.45),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                GestureDetector(
+                  onTap: () => _showCardMenu(realIndex),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: cardBorder),
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Icon(Lucide.Ellipsis, size: 16, color: cs.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Padding(
       key: ValueKey('preset-prompt-${p.identifier}'),
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1395,42 +1568,42 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  // 0631：名称 + 说明小字直接显示在卡片上，点名称展开正文。
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => _editPrompt(realIndex),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: cardBorder),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          p.name.isEmpty ? '条目' : p.name,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: AppFontWeights.emphasis,
-                            color: cs.onSurface,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _toggleExpand(p.identifier),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            p.name.isEmpty ? '条目' : p.name,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: AppFontWeights.emphasis,
+                              color: cs.onSurface,
+                            ),
                           ),
-                        ),
+                          if (p.note.trim().isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              p.note,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
                   const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: () => _toggleExpand(p.identifier),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: cardBorder),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Icon(
-                        expanded ? Lucide.ChevronDown : Lucide.ChevronRight,
-                        size: 16,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
+                  // 0631：role 下拉（system/user/assistant）直接显示在卡片主行。
+                  _pillButton(
+                    context,
+                    p.role == 'group' ? '分组' : p.role,
+                    () => _pickRole(realIndex),
                   ),
                   const SizedBox(width: 4),
                   // 简星 v1.22：「输出格式」等不可关板块只显示锁，不给开关。
@@ -1463,19 +1636,6 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                         ),
                       ),
                     ),
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: () => _duplicatePrompt(realIndex),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: cardBorder),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
-                      child: Icon(Lucide.Copy, size: 15, color: cs.onSurfaceVariant),
-                    ),
-                  ),
                   const SizedBox(width: 4),
                   GestureDetector(
                     onTap: () => _showCardMenu(realIndex),
@@ -1543,44 +1703,187 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                     ),
                   ],
                 ),
+              ],
+              // 0631：思维链下挂「跟随全局」下拉 + 自定义内容输入框（非空则覆盖预设正文）。
+              if (p.markerKey == 'thinking') ...[
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('角色', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                        const SizedBox(width: 8),
-                        _pillButton(
-                          context,
-                          p.role == 'group' ? '分组' : p.role,
-                          () => _pickRole(realIndex),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('位置', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
-                        const SizedBox(width: 8),
-                        _pillButton(context, p.position, () => _pickPosition(realIndex)),
-                      ],
+                    Text('思维链来源', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
+                    const SizedBox(width: 8),
+                    _pillButton(
+                      context,
+                      p.thinkingMode,
+                      () => _pickThinkingMode(realIndex),
                     ),
                   ],
                 ),
-                if (p.note.trim().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '备注：${p.note}',
-                    style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _thinkingCtrl,
+                  onChanged: (v) {
+                    // 直接改数据不 rebuild，输入不卡；保存时统一落盘。
+                    final idx = _prompts.indexWhere((x) => x.markerKey == 'thinking');
+                    if (idx >= 0) {
+                      _prompts[idx] = _prompts[idx].copyWith(thinkingCustom: v);
+                    }
+                  },
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    hintText: '自定义思维链内容…（非空则覆盖上面预设。可用 {{char}}）',
+                    hintStyle: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+                    filled: true,
+                    fillColor: cs.surfaceContainerHighest.withValues(alpha: .5),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide.none,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
                   ),
-                ],
+                  style: TextStyle(fontSize: 12, color: cs.onSurface),
+                ),
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// 0631：在第一个尾部板块上方插入「尾部板块（位置锁定，仅开关）」分区标题。
+  Widget _tileWithSectionHeader(
+    BuildContext context,
+    PresetPrompt p,
+    int realIndex, {
+    required bool draggable,
+    required int listIndex,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final isFirstTail = p.tailLocked &&
+        _prompts.indexWhere((x) => x.tailLocked) ==
+            _prompts.indexWhere((x) => x.identifier == p.identifier);
+    final tile = _promptTile(
+      context,
+      p,
+      realIndex,
+      draggable: draggable,
+      listIndex: listIndex,
+    );
+    if (!isFirstTail) return tile;
+    return Column(
+      key: ValueKey('preset-section-tail-$listIndex'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
+          child: Text(
+            '尾部板块（位置锁定，仅开关）',
+            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+          ),
+        ),
+        tile,
+      ],
+    );
+  }
+
+  /// 0631：「正则（仅本预设生效）」区 +「+ 添加正则」虚线按钮。
+  Widget _regexSection(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final cardBorder = cs.outlineVariant.withValues(alpha: .10);
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+      sliver: SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              child: Text(
+                '正则（仅本预设生效）',
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+              ),
+            ),
+            ...List.generate(_regexRules.length, (i) {
+              final r = _regexRules[i];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: cs.surface,
+                    border: Border.all(color: cardBorder),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Icon(Lucide.Wand2, size: 15, color: cs.onSurfaceVariant),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _editRegex(i),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  r.name.isEmpty ? '未命名正则' : r.name,
+                                  style: TextStyle(fontSize: 12, fontWeight: AppFontWeights.emphasis, color: cs.onSurface),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  r.pattern,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Transform.scale(
+                          scale: 0.62,
+                          child: Switch(
+                            value: r.enabled,
+                            onChanged: (v) => setState(
+                              () => _regexRules[i] = r.copyWith(enabled: v),
+                            ),
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () => setState(() => _regexRules.removeAt(i)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(Lucide.Trash2, size: 15, color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+            GestureDetector(
+              onTap: () => _editRegex(-1),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                decoration: BoxDecoration(
+                  border: Border.all(color: cardBorder),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Lucide.Plus, size: 16, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 7),
+                    Text('添加正则', style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1817,7 +2120,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
               sliver: SliverReorderableList(
                 itemCount: _prompts.length,
                 onReorderItem: _reorderPrompt,
-                itemBuilder: (context, i) => _promptTile(
+                itemBuilder: (context, i) => _tileWithSectionHeader(
                   context,
                   _prompts[i],
                   i,
@@ -1848,7 +2151,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                         final realIndex = _prompts.indexWhere(
                           (x) => x.identifier == p.identifier,
                         );
-                        return _promptTile(
+                        return _tileWithSectionHeader(
                           context,
                           p,
                           realIndex < 0 ? vi : realIndex,
@@ -1882,6 +2185,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
               ),
             ),
           ),
+          _regexSection(context),
           _bulkBar(context),
           // 仅「编辑本窗口副本」时保留底部保存按钮；普通预设编辑页按用户要求去掉「应用到本窗口」。
           if (widget.conversationId != null && widget.conversationId!.isNotEmpty)
