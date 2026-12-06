@@ -1590,8 +1590,11 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                   Expanded(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      // 0631 p1：只有文风/思维链可点进去编辑正文，其他板块名称不可点。
-                      onTap: (p.markerKey == 'prose')
+                      // 普通正文板块 + 文风 + 思维链可点进去编辑正文；
+                      // 其余注入时机结构板块（越狱/高深度/对话指令/输出格式等）不可编辑。
+                      onTap: (!PresetItem.markerAnchors.containsKey(p.markerKey) ||
+                              p.markerKey == 'prose' ||
+                              p.markerKey == 'thinking')
                           ? () => _toggleExpand(p.identifier)
                           : null,
                       child: Column(
