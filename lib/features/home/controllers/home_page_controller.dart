@@ -2877,53 +2877,80 @@ class HomePageController extends ChangeNotifier {
       conversation.assistantId,
     );
     final omittedText = AppLocalizations.of(_context)!.genuiChipOmitted;
+
+    // 简星 v1.27.9：会话第一条消息（开场设定）里的【】（）是正文的一部分，
+    // 不是指令。编辑它时必须整段原样保存，不能像普通发言那样把括号抠掉，
+    // 否则用户改一次开场就少一段括号内容。判断依据＝它是否属于会话第一个消息组。
+    var isFirstMessage = false;
+    try {
+      final orderIds = await _chatService.getMessageIds(conversation.id);
+      if (orderIds.isNotEmpty) {
+        final headIds = orderIds.take(1).toList(growable: false);
+        final headMsgs = await _chatService.loadMessagesByIds(headIds);
+        final originalGroup = original.groupId ?? original.id;
+        // loadMessagesByIds 不保证返回顺序，按 id 取第一条。
+        final head = headMsgs
+            .where((m) => m.id == headIds.first)
+            .firstOrNull;
+        if (head != null) {
+          final headGroup = head.groupId ?? head.id;
+          isFirstMessage = headGroup == originalGroup;
+        }
+      }
+    } catch (_) {}
+
     final parts = await MessageGenerationService.buildPersistedUserMessageParts(
       input,
       assistant: assistant,
+      bracketEnabled: !isFirstMessage,
     );
 
     // 简星：编辑重发时把编辑框里的文字重新走括号解析，
     // 新指令进历史累积（让模型看得到），同时作为本轮生效指令；
     // 编辑后没写指令就清空，不沿用上一轮。
-    final bracketParsed = BracketInstructionParser.parse(input.text.trim());
-    try {
-      await _chatService.updateConversationExtras(conversation.id, (extras) {
-        final next = Map<String, dynamic>.from(extras);
-        final settings = ConversationPromptSettings.fromExtras(extras);
-        // 简星 v1.6.0：编辑重发同样走本地设定整理 + 本轮新增设定必须遵守。
-        final mergedRaw = BracketInstructionParser.mergeUserSetting(
-          settings.userSetting,
-          bracketParsed.userSetting,
-        );
-        final mergedSetting =
-            ConversationPromptSettings.normalizeUserSettingLocal(mergedRaw);
-        if (mergedSetting.isNotEmpty) {
-          next[ConversationPromptSettings.userSettingKey] = mergedSetting;
-        }
-        next.remove(ConversationPromptSettings.settingRewritePendingKey);
-        next.remove(ConversationPromptSettings.activeSettingKey);
-        final cleanActive = ConversationPromptSettings.cleanEmotionalSetting(
-          bracketParsed.userSetting,
-        );
-        if (cleanActive.isNotEmpty) {
-          next[ConversationPromptSettings.activeSettingKey] = cleanActive;
-        }
-        final mergedHistory = MessageGenerationService.mergeBracketHistory(
-          settings.bracketInstruction,
-          bracketParsed.instruction,
-        );
-        if (mergedHistory.isNotEmpty) {
-          next[ConversationPromptSettings.bracketInstructionKey] = mergedHistory;
-        }
-        final effective = bracketParsed.instruction;
-        if (effective.isNotEmpty) {
-          next[ConversationPromptSettings.activeInstructionKey] = effective;
-        } else {
-          next.remove(ConversationPromptSettings.activeInstructionKey);
-        }
-        return next;
-      });
-    } catch (_) {}
+    // 第一条（开场设定）不解析、也不动会话设定/指令，保持原样。
+    if (!isFirstMessage) {
+      final bracketParsed = BracketInstructionParser.parse(input.text.trim());
+      try {
+        await _chatService.updateConversationExtras(conversation.id, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          final settings = ConversationPromptSettings.fromExtras(extras);
+          // 简星 v1.6.0：编辑重发同样走本地设定整理 + 本轮新增设定必须遵守。
+          final mergedRaw = BracketInstructionParser.mergeUserSetting(
+            settings.userSetting,
+            bracketParsed.userSetting,
+          );
+          final mergedSetting =
+              ConversationPromptSettings.normalizeUserSettingLocal(mergedRaw);
+          if (mergedSetting.isNotEmpty) {
+            next[ConversationPromptSettings.userSettingKey] = mergedSetting;
+          }
+          next.remove(ConversationPromptSettings.settingRewritePendingKey);
+          next.remove(ConversationPromptSettings.activeSettingKey);
+          final cleanActive = ConversationPromptSettings.cleanEmotionalSetting(
+            bracketParsed.userSetting,
+          );
+          if (cleanActive.isNotEmpty) {
+            next[ConversationPromptSettings.activeSettingKey] = cleanActive;
+          }
+          final mergedHistory = MessageGenerationService.mergeBracketHistory(
+            settings.bracketInstruction,
+            bracketParsed.instruction,
+          );
+          if (mergedHistory.isNotEmpty) {
+            next[ConversationPromptSettings.bracketInstructionKey] =
+                mergedHistory;
+          }
+          final effective = bracketParsed.instruction;
+          if (effective.isNotEmpty) {
+            next[ConversationPromptSettings.activeInstructionKey] = effective;
+          } else {
+            next.remove(ConversationPromptSettings.activeInstructionKey);
+          }
+          return next;
+        });
+      } catch (_) {}
+    }
 
     await _chatService.clearConversationSuggestions(conversation.id);
     if (currentConversation?.id == conversation.id) {
