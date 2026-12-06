@@ -850,7 +850,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
               const SizedBox(height: 8),
               TextField(controller: patternCtrl, decoration: const InputDecoration(hintText: '匹配正则'), maxLines: 3),
               const SizedBox(height: 8),
-              TextField(controller: replCtrl, decoration: const InputDecoration(hintText: '替换为（支持 $1 捕获组）'), maxLines: 3),
+              TextField(controller: replCtrl, decoration: const InputDecoration(hintText: r'替换为（支持 $1 捕获组）'), maxLines: 3),
               const SizedBox(height: 8),
               TextField(controller: flagsCtrl, decoration: const InputDecoration(hintText: '标志（如 gi，可空）')),
             ],
@@ -1605,6 +1605,26 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                     p.role == 'group' ? '分组' : p.role,
                     () => _pickRole(realIndex),
                   ),
+                  // 0631：文风 / 思维链是「锁但可点进去编辑」，带一个 > 箭头。
+                  if (p.markerKey == 'prose' || p.markerKey == 'thinking') ...[
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      onTap: () => _toggleExpand(p.identifier),
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: cardBorder),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(
+                          expanded ? Lucide.ChevronDown : Lucide.ChevronRight,
+                          size: 16,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(width: 4),
                   // 简星 v1.22：「输出格式」等不可关板块只显示锁，不给开关。
                   if (p.cannotDisable)
