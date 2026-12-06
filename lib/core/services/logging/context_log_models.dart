@@ -285,8 +285,12 @@ List<ContextSegment> segmentsFromTaggedMessage(
       slice = offset <= content.length ? content.substring(offset) : '';
     } else {
       final length = (tag['length'] as num?)?.toInt() ?? 0;
-      final end = (offset + length).clamp(0, content.length);
-      slice = content.substring(offset, end);
+      // 简星 v1.27.8：start 先夹到正文范围内，负长度按 0 处理、end 不越过 start。
+      // 旧写法只夹 end，标签长度一旦是负数（例如 -1）就会 substring(250, 249)
+      // 抛 RangeError，把整次生成打断。
+      final start = offset.clamp(0, content.length);
+      final end = (start + (length < 0 ? 0 : length)).clamp(0, content.length);
+      slice = content.substring(start, end);
       offset = end;
     }
     final text = elideDataUris ? truncateBase64DataUris(slice) : slice;
