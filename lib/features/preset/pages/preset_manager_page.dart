@@ -1604,8 +1604,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                     p.role == 'group' ? '分组' : p.role,
                     () => _pickRole(realIndex),
                   ),
-                  // 0631：文风 / 思维链是「锁但可点进去编辑」，带一个 > 箭头。
-                  if (p.markerKey == 'prose' || p.markerKey == 'thinking') ...[
+                  // 0631：文风是「锁但可点进去编辑」，带一个 > 箭头。
+                  // 思维链不带此箭头——它是开关，编辑靠下面挂的输入框。
+                  if (p.markerKey == 'prose') ...[
                     const SizedBox(width: 4),
                     GestureDetector(
                       onTap: () => _toggleExpand(p.identifier),
