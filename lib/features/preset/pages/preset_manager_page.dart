@@ -1585,13 +1585,12 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                               color: cs.onSurface,
                             ),
                           ),
+                          // 0631：板块下面的说明小字完整显示（截图里文风/对话上下文都是多行），不截断。
                           if (p.note.trim().isNotEmpty) ...[
                             const SizedBox(height: 2),
                             Text(
                               p.note,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant),
+                              style: TextStyle(fontSize: 10, color: cs.onSurfaceVariant, height: 1.35),
                             ),
                           ],
                         ],
