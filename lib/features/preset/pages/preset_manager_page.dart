@@ -602,12 +602,18 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   /// 简星 v1.23：预设级正则（仅本预设生效）。
   late List<PresetRegexRule> _regexRules =
       List<PresetRegexRule>.from(widget.preset.regexRules);
-  /// 简星 v1.23：思维链自定义内容输入框（持久 controller，避免 rebuild 丢字）。
+  /// 简星 v1.23：思维链正文输入框（持久 controller，避免 rebuild 丢字）。
+  /// v1.27.6：思维链只保留这一个正文位置——框里就是预设正文本身（content），
+  /// 旧的 thinkingCustom 若有内容则优先显示，兼容老数据。
   late final TextEditingController _thinkingCtrl = TextEditingController(
-    text: widget.preset.prompts
-        .where((p) => p.markerKey == 'thinking')
-        .map((p) => p.thinkingCustom)
-        .firstWhere((_) => true, orElse: () => ''),
+    text: () {
+      final th = widget.preset.prompts.where((p) => p.markerKey == 'thinking');
+      if (th.isEmpty) return '';
+      final p = th.first;
+      return p.thinkingCustom.trim().isNotEmpty
+          ? p.thinkingCustom
+          : p.content;
+    }(),
   );
   /// 简星 v1.18.7：条目搜索（名称 + 正文 + 备注实时过滤）。
   String _search = '';
@@ -617,12 +623,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   /// 简星 v1.19：多级选中模式（点「多选（从这条开始）」进入）。
   bool _multiSelectMode = false;
   /// 简星 v1.19：当前展开正文框的条目 identifier 集合（可多条同时展开）。
-  /// v1.27.3：思维链默认展开，进入预设就能看到它的正文（不再显示成"空"）。
-  late final Set<String> _expandedIds = <String>{
-    ...widget.preset.prompts
-        .where((p) => p.markerKey == 'thinking')
-        .map((p) => p.identifier),
-  };
+  /// v1.27.6：思维链不再默认展开——它自己的正文就显示在下方唯一那个输入框里，
+  /// 否则会出现「上面一个只读正文框 + 下面一个输入框」两个正文位置。
+  late final Set<String> _expandedIds = <String>{};
   /// 简星 v1.19：每条正文框自定义高度（拖右下角斜线调整），key=identifier。
   final Map<String, double> _bodyHeights = <String, double>{};
   /// 简星 v1.19：撤销栈——保存每次改动前的整份条目快照（最多 40 步）。
@@ -1086,6 +1089,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
     maxContext: int.tryParse(_maxCtxCtrl.text.trim()),
     rawJson: widget.preset.rawJson,
     regexRules: _regexRules,
+    // v1.27.6：必须带上结构升级标记，否则保存后归 0，下次启动会把
+    // 用户手动拖过的顺序再按源文件重排一遍（看起来像「又没回原位」）。
+    structUpgrade: widget.preset.structUpgrade,
   );
 
   /// 详情页右上角「保存」。
@@ -1720,7 +1726,9 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                   ],
                 ],
               ),
-              if (expanded) ...[
+              // 思维链不在上面再挂只读正文框：它的正文只显示在下方那个输入框里
+              // （v1.27.6：去掉「两个正文位置」）。
+              if (expanded && p.markerKey != 'thinking') ...[
                 const SizedBox(height: 10),
                 Stack(
                   children: [
@@ -1791,15 +1799,17 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                 TextField(
                   controller: _thinkingCtrl,
                   onChanged: (v) {
-                    // 直接改数据不 rebuild，输入不卡；保存时统一落盘。
+                    // v1.27.6：这个框就是思维链正文本身，直接写 content；
+                    // 顺手清掉旧的 thinkingCustom，避免两份正文互相覆盖。
                     final idx = _prompts.indexWhere((x) => x.markerKey == 'thinking');
                     if (idx >= 0) {
-                      _prompts[idx] = _prompts[idx].copyWith(thinkingCustom: v);
+                      _prompts[idx] =
+                          _prompts[idx].copyWith(content: v, thinkingCustom: '');
                     }
                   },
-                  maxLines: 4,
+                  maxLines: 8,
                   decoration: InputDecoration(
-                    hintText: '自定义思维链内容…（非空则覆盖上面预设。可用 {{char}}）',
+                    hintText: '思维链正文（可用 {{char}}）',
                     hintStyle: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
                     filled: true,
                     fillColor: cs.surfaceContainerHighest.withValues(alpha: .5),
