@@ -190,6 +190,14 @@ class SseEventParser {
         _dataLines.add(value);
       case 'retry':
         _retryMillis = int.tryParse(value);
+      default:
+        // 简星 v1.27.10：部分中转会把错误对象裸写在流里，前面不带 `data:`：
+        //   {"error":{"message":"unmarshal Gemini stream response: ..."}}
+        // 旧逻辑里这种行取不到已知字段名，被静默丢掉，界面表现成「一片空回」，
+        // 用户完全看不到失败原因。这里把它当 data 交给上层识别并抛出。
+        if (line.trimLeft().startsWith('{') && line.contains('"error"')) {
+          _dataLines.add(line.trim());
+        }
     }
   }
 
