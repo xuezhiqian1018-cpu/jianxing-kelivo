@@ -617,7 +617,12 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   /// 简星 v1.19：多级选中模式（点「多选（从这条开始）」进入）。
   bool _multiSelectMode = false;
   /// 简星 v1.19：当前展开正文框的条目 identifier 集合（可多条同时展开）。
-  final Set<String> _expandedIds = <String>{};
+  /// v1.27.3：思维链默认展开，进入预设就能看到它的正文（不再显示成"空"）。
+  late final Set<String> _expandedIds = <String>{
+    ...widget.preset.prompts
+        .where((p) => p.markerKey == 'thinking')
+        .map((p) => p.identifier),
+  };
   /// 简星 v1.19：每条正文框自定义高度（拖右下角斜线调整），key=identifier。
   final Map<String, double> _bodyHeights = <String, double>{};
   /// 简星 v1.19：撤销栈——保存每次改动前的整份条目快照（最多 40 步）。
