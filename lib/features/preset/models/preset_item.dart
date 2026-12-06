@@ -457,11 +457,11 @@ class PresetItem {
   /// 只补当前缺失的 marker 板块，绝不覆盖用户已改过的正文、开关、role，
   /// 也不复活用户删掉的条目。升级后 structUpgrade=1，下次启动不再重跑。
   static PresetItem upgradeStructure(PresetItem old) {
-    // v1.27.2：升级标记 1→2，让 v1.27.0/1 已升级过(structUpgrade=1)的预设再跑一次，
-    // 修正「结构板块沉到最下面」和「文风/思维链正文没回填」两个问题。
-    if (old.structUpgrade >= 2) return old;
+    // v1.27.3：升级标记 2→3，让已升到 2 的预设再跑一次，修正
+    // 「尾部板块没固定在最后」「思维链正文没归位」两个问题。
+    if (old.structUpgrade >= 3) return old;
     final raw = old.rawJson.trim();
-    if (raw.isEmpty) return old.copyWith(structUpgrade: 1);
+    if (raw.isEmpty) return old.copyWith(structUpgrade: 3);
     try {
       final fresh = parseTavern(raw, 'upg');
       PresetItem? ref;
@@ -469,7 +469,7 @@ class PresetItem {
         if (it.name == old.name) { ref = it; break; }
       }
       ref ??= fresh.length == 1 ? fresh.first : null;
-      if (ref == null) return old.copyWith(structUpgrade: 1);
+      if (ref == null) return old.copyWith(structUpgrade: 3);
 
       // v1.27.2：以「源文件底稿」为准重建整个板块顺序，让结构板块回到它们在
       // blocks[] 里的原始位置（穿插在正文之间），不再被挤到列表末尾。
@@ -517,15 +517,68 @@ class PresetItem {
         if (!refKeys.contains(key)) merged.add(op);
       }
 
+      // v1.27.3：把「用户手动缝、其实是思维链正文」的重复板块合并回尾部思维链。
+      // 小手机把思维链正文存在 blocks[thinking].thinkingCustom；旧版导入没生成思维链
+      // 板块时，用户只能自建一个普通板块放这段正文（如「思维链规划」）。
+      // 用源文件思维链正文做权威比对：填回空白的思维链，并删掉正文与之完全相同的
+      // 普通板块副本（只删完全一致的，绝不误删「思维链锁」或用户自写内容）。
+      String noSpace(String s) => s.replaceAll(RegExp(r'\s+'), '');
+      var refThinking = ref.prompts
+          .where((p) => p.markerKey == 'thinking')
+          .map((p) => p.content.trim())
+          .firstWhere((c) => c.isNotEmpty, orElse: () => '');
+      // 兜底：源预设思维链正文为空时，用用户缝的「思维链规划」板块正文当目标。
+      if (refThinking.isEmpty) {
+        for (final p in merged) {
+          if (p.markerKey == 'thinking' || p.tailLocked) continue;
+          if (p.name.contains('思维链') &&
+              p.name.contains('规划') &&
+              p.content.trim().isNotEmpty) {
+            refThinking = p.content.trim();
+            break;
+          }
+        }
+      }
+      final thIdx = merged.indexWhere((p) => p.markerKey == 'thinking');
+      if (thIdx >= 0 && refThinking.isNotEmpty) {
+        final wasEmpty = merged[thIdx].content.trim().isEmpty;
+        if (wasEmpty) {
+          merged[thIdx] = merged[thIdx].copyWith(content: refThinking);
+        }
+        // 删掉重复副本：正文与思维链正文一致（忽略空白）的普通板块；
+        // 或思维链原本为空、而用户缝了个「思维链规划」把它顶上的情况。
+        final norm = noSpace(refThinking);
+        for (int i = merged.length - 1; i >= 0; i--) {
+          final p = merged[i];
+          if (p.markerKey == 'thinking' || p.tailLocked) continue;
+          final dupName = p.name.contains('思维链') && p.name.contains('规划');
+          if (noSpace(p.content) == norm || (wasEmpty && dupName)) {
+            merged.removeAt(i);
+          }
+        }
+      }
+
+      // v1.27.3：尾部板块（位置锁定）必须永远排在列表最末尾，顺序固定为
+      // 世界书·低深度 → 输出格式 → 思维链；用户手动加的普通板块一律排在它们上方。
+      final tailOrder = <String>['worldbookLow', 'format', 'thinking'];
+      final tail = merged.where((p) => p.tailLocked).toList()
+        ..sort((a, b) {
+          final ia = tailOrder.indexOf(a.markerKey);
+          final ib = tailOrder.indexOf(b.markerKey);
+          return (ia < 0 ? 99 : ia).compareTo(ib < 0 ? 99 : ib);
+        });
+      final head = merged.where((p) => !p.tailLocked).toList();
+      final ordered = <PresetPrompt>[...head, ...tail];
+
       // 正则：旧预设若一条都没有，从底稿补；用户已建（含故意清空）则不动。
       final rules = old.regexRules.isEmpty ? ref.regexRules : old.regexRules;
       return old.copyWith(
-        prompts: merged,
+        prompts: ordered,
         regexRules: rules,
-        structUpgrade: 2,
+        structUpgrade: 3,
       );
     } catch (_) {
-      return old.copyWith(structUpgrade: 1);
+      return old.copyWith(structUpgrade: 3);
     }
   }
 
