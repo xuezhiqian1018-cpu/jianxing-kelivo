@@ -138,6 +138,21 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     } catch (_) {}
     _diag = '主份 ${raw.length} 条 · 备份 ${(prefs.getStringList(PresetManagerPage.backupKey) ?? const []).length} 条 · 文件 $fileCount 条';
 
+    // 简星 v1.27：旧预设一次性结构升级——只补缺失的「自定义注入时机板块」，
+    // 用户正文/开关/删掉的条目一律不动；升级后回写主份+备份，下次不再重跑。
+    var upgraded = false;
+    final upgradedItems = items.map((it) {
+      final u = PresetItem.upgradeStructure(it);
+      if (!identical(u, it)) upgraded = true;
+      return u;
+    }).toList();
+    if (upgraded) {
+      items = upgradedItems;
+      final encoded = items.map((e) => jsonEncode(e.toJson())).toList();
+      await prefs.setStringList(PresetManagerPage.storageKey, encoded);
+      await prefs.setStringList(PresetManagerPage.backupKey, encoded);
+    }
+
     _items = items;
     if (mounted) setState(() => _loaded = true);
   }
