@@ -1092,6 +1092,39 @@ class MessageGenerationService {
     // 旧实现先 stripInternalRevisionIds(_kelivo_ctx_segments)，
     // 导致世界书/预设/指令全被 role 推断塞进「系统提示词」，面板只剩两项。
     final breakdownJson = buildContextBreakdownJson(apiMessages);
+
+    // 简星 v1.24：预设级正则（仅本预设生效）。从当前窗口 extras 的 presetJson
+    // 读出 regexRules[]，按酒馆 applyOnPrompt + role 作用于最终发送内容。
+    // 放在所有注入（系统/世界书/指令/尾部板块）完成之后，确保注入文本也被正则处理。
+    final presetRaw = currentConversation?.extras[
+        ConversationPromptSettings.presetJsonKey];
+    if (presetRaw is String && presetRaw.isNotEmpty) {
+      try {
+        final presetMap = jsonDecode(presetRaw) as Map<String, dynamic>;
+        final presetRules = presetMap['regexRules'];
+        if (presetRules is List && presetRules.isNotEmpty) {
+          for (int i = 0; i < apiMessages.length; i++) {
+            final role = (apiMessages[i]['role'] ?? '').toString();
+            if (role != 'user' && role != 'assistant') continue;
+            if (isCarriedMessageId(
+              apiMessages[i][imageContextOwnerKey]?.toString() ?? '',
+            )) {
+              continue;
+            }
+            final raw = (apiMessages[i]['content'] ?? '').toString();
+            if (raw.isEmpty) continue;
+            apiMessages[i]['content'] = applyPresetRegexes(
+              raw,
+              rules: presetRules,
+              role: role,
+            );
+          }
+        }
+      } catch (_) {
+        // 预设 JSON 异常时跳过正则，绝不让正则故障阻断发送。
+      }
+    }
+
     messageBuilderService.stripInternalRevisionIds(apiMessages);
 
     final onToolCall = toolDefs.isNotEmpty
