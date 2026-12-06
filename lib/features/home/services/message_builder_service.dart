@@ -2252,18 +2252,11 @@ class MessageBuilderService {
       // 后置指令块：用户设定 / 本轮指令 / 排版引导等，原样注入，
       // 不夹带任何额外的执行规则，思考链格式完全交给预设和上一轮决定。
       final extraJoined = extraInstructions.join('\n\n');
-      if (extraJoined.length > _maxPostHistoryChars) {
-        // v1.27.10：超长（用户设定本身写得极长）时并入开头 system，
-        // 免得末尾多出一条巨型 system 消息。此处 system 消息还没插入，
-        // 直接拼进 prompt 才能保证只有一条开头 system。
-        prompt = '${prompt.trim()}\n\n$extraJoined';
-      } else {
-        _appendPostHistoryInstructions(
-          apiMessages,
-          extraJoined,
-          kinds: extraKinds,
-        );
-      }
+      _appendPostHistoryInstructions(
+        apiMessages,
+        extraJoined,
+        kinds: extraKinds,
+      );
     }
     if (assistant != null && prompt.trim().isNotEmpty) {
       final vars = PromptTransformer.buildPlaceholders(
@@ -3088,18 +3081,6 @@ class MessageBuilderService {
     }
   }
 
-  /// 简星 v1.27.10：末尾注入的体积上限。
-  ///
-  /// 「放到对话末尾」本意是给模型最后看到的一小段短命令（用户设定、本轮
-  /// 指令、排版规则，通常几百到几千字）。但指令注入卡是可以导入整篇长文的，
-  /// 一旦某张卡有几十万字，末尾就会多出一条超大 system 消息。
-  /// 实测（12-07 日志）：同一份请求换 4-argon 正常，换 3.8-flash 渠道必崩，
-  /// 中转报 `unmarshal Gemini stream response: ... .candidates`；
-  /// 而同样四十多万字放在**开头** system 里，3.8 完全正常。
-  /// 所以超过这个体积的后置内容不再压在末尾，按「资料」并入开头 system，
-  /// 保持「长文放前、命令放后」的既有分工，也避免各种渠道解析崩。
-  static const int _maxPostHistoryChars = 12000;
-
   /// 简星 v1.9.0：把「要遵守的短指令」压到聊天历史之后（PHI 后置）。
   /// 插在 apiMessages 末尾，模型生成前最后看到，吃近因效应、权重最高。
   /// 与开头的长预设正文（资料）分工：长文放前、命令放后。
@@ -3109,15 +3090,6 @@ class MessageBuilderService {
     List<String>? kinds,
   }) {
     if (content.trim().isEmpty) return;
-    // v1.27.10：超长后置内容并入开头 system（见 _maxPostHistoryChars 注释）。
-    if (content.length > _maxPostHistoryChars) {
-      _appendToSystemMessage(
-        apiMessages,
-        content,
-        source: ContextSource.instructionInjection,
-      );
-      return;
-    }
     final message = <String, dynamic>{
       'role': 'system',
       'content': content,
