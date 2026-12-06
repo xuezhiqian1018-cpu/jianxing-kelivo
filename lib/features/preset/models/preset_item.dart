@@ -457,11 +457,11 @@ class PresetItem {
   /// 只补当前缺失的 marker 板块，绝不覆盖用户已改过的正文、开关、role，
   /// 也不复活用户删掉的条目。升级后 structUpgrade=1，下次启动不再重跑。
   static PresetItem upgradeStructure(PresetItem old) {
-    // v1.27.3：升级标记 2→3，让已升到 2 的预设再跑一次，修正
-    // 「尾部板块没固定在最后」「思维链正文没归位」两个问题。
-    if (old.structUpgrade >= 3) return old;
+    // v1.27.4：升级标记 3→4，让已升到 3 的预设再跑一次，修正
+    // 「用户缝的板块被搬位」「新增板块落进尾部区」两个问题。
+    if (old.structUpgrade >= 4) return old;
     final raw = old.rawJson.trim();
-    if (raw.isEmpty) return old.copyWith(structUpgrade: 3);
+    if (raw.isEmpty) return old.copyWith(structUpgrade: 4);
     try {
       final fresh = parseTavern(raw, 'upg');
       PresetItem? ref;
@@ -469,52 +469,56 @@ class PresetItem {
         if (it.name == old.name) { ref = it; break; }
       }
       ref ??= fresh.length == 1 ? fresh.first : null;
-      if (ref == null) return old.copyWith(structUpgrade: 3);
+      if (ref == null) return old.copyWith(structUpgrade: 4);
 
-      // v1.27.2：以「源文件底稿」为准重建整个板块顺序，让结构板块回到它们在
-      // blocks[] 里的原始位置（穿插在正文之间），不再被挤到列表末尾。
-      // 用户值保护：已有条目的正文/开关/role 若被用户改过一律不改；只在正文为空时
-      // 用底稿回填（修文风/思维链正文看不到）；用户删掉的条目保持删除，不复活。
-      final oldByMarker = <String, PresetPrompt>{};
-      for (final p in old.prompts) {
-        if (p.markerKey.isNotEmpty) oldByMarker[p.markerKey] = p;
+      // v1.27.4：★以「用户当前的顺序」为骨架，绝不按源文件重排。
+      // 用户手动缝进来的板块（人设为王/防白给/通用文风…）、以及自己拖过的位置，
+      // 必须原样留在原位。升级只做三件事：
+      //   ①缺的结构板块补到它在底稿里该在的位置；
+      //   ②结构板块正文为空时从底稿回填（修文风/思维链正文看不到）；
+      //   ③尾部板块固定到最末（尾部板块分区标题需要保持连续）。
+      final refByMarker = <String, PresetPrompt>{};
+      for (final p in ref.prompts) {
+        if (p.markerKey.isNotEmpty) refByMarker[p.markerKey] = p;
       }
-      final oldById = <String, PresetPrompt>{};
-      for (final p in old.prompts) {
-        oldById[p.identifier] = p;
-      }
+
       final merged = <PresetPrompt>[];
+      for (final op in old.prompts) {
+        var keep = op;
+        final isStruct = op.markerKey.isNotEmpty &&
+            markerAnchors.containsKey(op.markerKey);
+        if (isStruct) {
+          final fp = refByMarker[op.markerKey];
+          if (fp != null &&
+              keep.content.trim().isEmpty &&
+              fp.content.trim().isNotEmpty) {
+            keep = keep.copyWith(content: fp.content);
+          }
+        }
+        merged.add(keep);
+      }
 
+      // 补缺失的结构板块：按底稿里的相对位置，插到「它前面最近的、已经在列表里的
+      // 条目」之后；前面一条都找不到才放最前。这样用户现有顺序完全不动。
+      bool sameKey(PresetPrompt a, PresetPrompt b) =>
+          markerAnchors.containsKey(a.markerKey)
+              ? a.markerKey == b.markerKey
+              : a.identifier == b.identifier;
       for (final fp in ref.prompts) {
         final isStruct = fp.markerKey.isNotEmpty &&
             markerAnchors.containsKey(fp.markerKey);
-        PresetPrompt? exist = isStruct
-            ? oldByMarker[fp.markerKey]
-            : oldById[fp.identifier];
-
-        if (exist == null) {
-          // 结构板块缺失 → 按底稿位置插入（不再一律塞末尾）。
-          // 普通正文板块缺失 = 用户主动删掉的，保持删除，不复活。
-          if (isStruct) merged.add(fp);
-          continue;
+        if (!isStruct) continue;
+        if (merged.any((m) => m.markerKey == fp.markerKey)) continue;
+        var at = 0;
+        final ri = ref.prompts.indexOf(fp);
+        for (int k = ri - 1; k >= 0; k--) {
+          final idx = merged.indexWhere((m) => sameKey(m, ref.prompts[k]));
+          if (idx >= 0) {
+            at = idx + 1;
+            break;
+          }
         }
-
-        // 已有条目：正文为空但底稿有正文 → 回填；其余字段（开关/role/名字）
-        // 全部沿用旧值，绝不覆盖用户改过的东西。
-        if (exist.content.trim().isEmpty && fp.content.trim().isNotEmpty) {
-          exist = exist.copyWith(content: fp.content);
-        }
-        merged.add(exist);
-      }
-
-      // old 里存在、但底稿里没有的条目（用户自己新建的）→ 保留，追加到末尾。
-      final refKeys = ref.prompts.map((p) =>
-          markerAnchors.containsKey(p.markerKey)
-              ? 'm:${p.markerKey}' : 'i:${p.identifier}').toSet();
-      for (final op in old.prompts) {
-        final key = markerAnchors.containsKey(op.markerKey)
-            ? 'm:${op.markerKey}' : 'i:${op.identifier}';
-        if (!refKeys.contains(key)) merged.add(op);
+        merged.insert(at.clamp(0, merged.length), fp);
       }
 
       // v1.27.3：把「用户手动缝、其实是思维链正文」的重复板块合并回尾部思维链。
@@ -575,10 +579,10 @@ class PresetItem {
       return old.copyWith(
         prompts: ordered,
         regexRules: rules,
-        structUpgrade: 3,
+        structUpgrade: 4,
       );
     } catch (_) {
-      return old.copyWith(structUpgrade: 3);
+      return old.copyWith(structUpgrade: 4);
     }
   }
 
