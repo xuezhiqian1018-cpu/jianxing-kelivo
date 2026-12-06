@@ -715,7 +715,7 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
   /// 在指定位置下方插入空白板块（分组用 role=group，正文不进注入）。
   void _insertBlank(int index, {bool group = false}) {
     _pushUndo();
-    final id = 'custom_${DateTime.microsecondsSinceEpoch}';
+    final id = 'custom_${DateTime.now().microsecondsSinceEpoch}';
     final blank = PresetPrompt(
       identifier: id,
       name: group ? '新分组' : '新板块',
