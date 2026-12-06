@@ -457,11 +457,11 @@ class PresetItem {
   /// 只补当前缺失的 marker 板块，绝不覆盖用户已改过的正文、开关、role，
   /// 也不复活用户删掉的条目。升级后 structUpgrade=1，下次启动不再重跑。
   static PresetItem upgradeStructure(PresetItem old) {
-    // v1.27.4：升级标记 3→4，让已升到 3 的预设再跑一次，修正
-    // 「用户缝的板块被搬位」「新增板块落进尾部区」两个问题。
-    if (old.structUpgrade >= 4) return old;
+    // v1.27.6：升级标记 4→5，让已升到 4 的预设再跑一次，
+    // 按源文件原位顺序重排（修正「缝的板块没回原位」）。
+    if (old.structUpgrade >= 5) return old;
     final raw = old.rawJson.trim();
-    if (raw.isEmpty) return old.copyWith(structUpgrade: 4);
+    if (raw.isEmpty) return old.copyWith(structUpgrade: 5);
     try {
       final fresh = parseTavern(raw, 'upg');
       PresetItem? ref;
@@ -469,59 +469,99 @@ class PresetItem {
         if (it.name == old.name) { ref = it; break; }
       }
       ref ??= fresh.length == 1 ? fresh.first : null;
-      if (ref == null) return old.copyWith(structUpgrade: 4);
+      if (ref == null) return old.copyWith(structUpgrade: 5);
 
-      // v1.27.4：★以「用户当前的顺序」为骨架，绝不按源文件重排。
-      // 用户手动缝进来的板块（人设为王/防白给/通用文风…）、以及自己拖过的位置，
-      // 必须原样留在原位。升级只做三件事：
-      //   ①缺的结构板块补到它在底稿里该在的位置；
-      //   ②结构板块正文为空时从底稿回填（修文风/思维链正文看不到）；
-      //   ③尾部板块固定到最末（尾部板块分区标题需要保持连续）。
+      // v1.27.6：★以「源文件 blocks 顺序」重建——这是预设作者自己编排的原位，
+      // 也是"我原来给它放的位置"唯一可靠来源。前几版保留旧列表顺序，结果把已被
+      // 打乱的顺序原样留着，看起来"缝的板块还是没回原位"。
+      // 用户缝进去、源文件里没有的板块不丢：按它在旧列表里的邻居插到旁边，
+      // 但绝不落到尾部板块之后（那样会看起来"进了尾部板块"）。
       final refByMarker = <String, PresetPrompt>{};
       for (final p in ref.prompts) {
         if (p.markerKey.isNotEmpty) refByMarker[p.markerKey] = p;
       }
 
+      // 1) 按源文件顺序铺开：源文件有的条目取旧值（保住用户改动），正文空则回填。
       final merged = <PresetPrompt>[];
-      for (final op in old.prompts) {
-        var keep = op;
-        final isStruct = op.markerKey.isNotEmpty &&
-            markerAnchors.containsKey(op.markerKey);
+      for (final fp in ref.prompts) {
+        final isStruct = fp.markerKey.isNotEmpty &&
+            markerAnchors.containsKey(fp.markerKey);
+        PresetPrompt? exist;
         if (isStruct) {
-          final fp = refByMarker[op.markerKey];
-          if (fp != null &&
-              keep.content.trim().isEmpty &&
-              fp.content.trim().isNotEmpty) {
-            keep = keep.copyWith(content: fp.content);
-          }
+          final i = old.prompts.indexWhere((op) => op.markerKey == fp.markerKey);
+          exist = i >= 0 ? old.prompts[i] : null;
+        } else {
+          final i =
+              old.prompts.indexWhere((op) => op.identifier == fp.identifier);
+          exist = i >= 0 ? old.prompts[i] : null;
+        }
+        if (exist == null) {
+          // 结构板块缺失 → 按源文件位置补上；普通正文板块缺失 = 用户删掉的，不复活。
+          if (isStruct) merged.add(fp);
+          continue;
+        }
+        var keep = exist;
+        if (keep.content.trim().isEmpty && fp.content.trim().isNotEmpty) {
+          keep = keep.copyWith(content: fp.content);
         }
         merged.add(keep);
       }
 
-      // 补缺失的结构板块：按底稿里的相对位置，插到「它前面最近的、已经在列表里的
-      // 条目」之后；前面一条都找不到才放最前。这样用户现有顺序完全不动。
-      // 用非空的局部引用，避免在闭包里访问 PresetItem? 导致类型提升失效。
-      final refList = ref.prompts;
-      bool sameKey(PresetPrompt a, PresetPrompt b) =>
-          markerAnchors.containsKey(a.markerKey)
-              ? a.markerKey == b.markerKey
-              : a.identifier == b.identifier;
-      for (final fp in refList) {
-        final isStruct = fp.markerKey.isNotEmpty &&
-            markerAnchors.containsKey(fp.markerKey);
-        if (!isStruct) continue;
-        if (merged.any((m) => m.markerKey == fp.markerKey)) continue;
-        var at = 0;
-        final ri = refList.indexOf(fp);
-        for (int k = ri - 1; k >= 0; k--) {
-          final idx = merged.indexWhere((m) => sameKey(m, refList[k]));
-          if (idx >= 0) {
-            at = idx + 1;
+      // 2) 先归位尾部板块：情书这类预设的「输出格式」在源文件里排在中段，
+      // 尾部板块必须最后（它们走对话末尾注入），否则下面「不越过尾部」的夹取
+      // 会把用户缝的板块误塞到中段、看起来不在原位。
+      List<PresetPrompt> tailOf(List<PresetPrompt> list) {
+        final tailOrder = <String>['worldbookLow', 'format', 'thinking'];
+        final t = list.where((p) => p.tailLocked).toList()
+          ..sort((a, b) {
+            final ia = tailOrder.indexOf(a.markerKey);
+            final ib = tailOrder.indexOf(b.markerKey);
+            return (ia < 0 ? 99 : ia).compareTo(ib < 0 ? 99 : ib);
+          });
+        return [...list.where((p) => !p.tailLocked), ...t];
+      }
+
+      final placed = tailOf(merged);
+
+      // 3) 用户缝的（源文件里没有的）条目：按旧列表里的前一条邻居定位插回。
+      String keyOf(PresetPrompt p) => markerAnchors.containsKey(p.markerKey)
+          ? 'm:${p.markerKey}'
+          : 'i:${p.identifier}';
+      final knownKeys = ref.prompts.map(keyOf).toSet();
+      int idxOf(PresetPrompt p) => placed.indexWhere((m) =>
+          markerAnchors.containsKey(p.markerKey)
+              ? m.markerKey == p.markerKey
+              : m.identifier == p.identifier);
+      for (var oi = 0; oi < old.prompts.length; oi++) {
+        final op = old.prompts[oi];
+        if (knownKeys.contains(keyOf(op))) continue; // 源文件里有的已在原位
+        var at = -1;
+        for (var k = oi - 1; k >= 0; k--) {
+          final pos = idxOf(old.prompts[k]);
+          if (pos >= 0) {
+            at = pos + 1;
             break;
           }
         }
-        merged.insert(at.clamp(0, merged.length), fp);
+        if (at < 0) {
+          for (var k = oi + 1; k < old.prompts.length; k++) {
+            final pos = idxOf(old.prompts[k]);
+            if (pos >= 0) {
+              at = pos;
+              break;
+            }
+          }
+        }
+        if (at < 0) at = placed.length;
+        // 绝不落到尾部板块之后：超过第一个尾部板块就收回到它前面。
+        final firstTail = placed.indexWhere((m) => m.tailLocked);
+        if (firstTail >= 0 && at > firstTail) at = firstTail;
+        placed.insert(at.clamp(0, placed.length), op);
       }
+      merged
+        ..clear()
+        ..addAll(placed);
+
 
       // v1.27.3：把「用户手动缝、其实是思维链正文」的重复板块合并回尾部思维链。
       // 小手机把思维链正文存在 blocks[thinking].thinkingCustom；旧版导入没生成思维链
@@ -581,10 +621,10 @@ class PresetItem {
       return old.copyWith(
         prompts: ordered,
         regexRules: rules,
-        structUpgrade: 4,
+        structUpgrade: 5,
       );
     } catch (_) {
-      return old.copyWith(structUpgrade: 4);
+      return old.copyWith(structUpgrade: 5);
     }
   }
 
