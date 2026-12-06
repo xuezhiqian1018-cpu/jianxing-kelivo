@@ -1,5 +1,90 @@
 import 'dart:convert';
 
+/// 简星 v1.23：预设级正则规则（仅本预设生效）。
+/// 字段照小手机 preset 的 regexRules[] 逐字段保留，导入导出不丢。
+class PresetRegexRule {
+  const PresetRegexRule({
+    required this.id,
+    required this.name,
+    this.pattern = '',
+    this.replacement = '',
+    this.flags = '',
+    this.enabled = true,
+    this.applyOnDisplay = true,
+    this.applyOnPrompt = true,
+    this.role = 'ai',
+    this.scene = 'all',
+    this.order = 0,
+  });
+
+  final String id;
+  final String name;
+  final String pattern;
+  final String replacement;
+  final String flags;
+  final bool enabled;
+  final bool applyOnDisplay;
+  final bool applyOnPrompt;
+  final String role;
+  final String scene;
+  final int order;
+
+  PresetRegexRule copyWith({
+    String? id,
+    String? name,
+    String? pattern,
+    String? replacement,
+    String? flags,
+    bool? enabled,
+    bool? applyOnDisplay,
+    bool? applyOnPrompt,
+    String? role,
+    String? scene,
+    int? order,
+  }) =>
+      PresetRegexRule(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        pattern: pattern ?? this.pattern,
+        replacement: replacement ?? this.replacement,
+        flags: flags ?? this.flags,
+        enabled: enabled ?? this.enabled,
+        applyOnDisplay: applyOnDisplay ?? this.applyOnDisplay,
+        applyOnPrompt: applyOnPrompt ?? this.applyOnPrompt,
+        role: role ?? this.role,
+        scene: scene ?? this.scene,
+        order: order ?? this.order,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'pattern': pattern,
+    'replacement': replacement,
+    'flags': flags,
+    'enabled': enabled,
+    'applyOnDisplay': applyOnDisplay,
+    'applyOnPrompt': applyOnPrompt,
+    'role': role,
+    'scene': scene,
+    'order': order,
+  };
+
+  factory PresetRegexRule.fromJson(Map<String, dynamic> j) => PresetRegexRule(
+    id: (j['id'] ?? '').toString(),
+    name: (j['name'] ?? '').toString(),
+    pattern: (j['pattern'] ?? '').toString(),
+    replacement: (j['replacement'] ?? '').toString(),
+    flags: (j['flags'] ?? '').toString(),
+    enabled: j['enabled'] is bool ? j['enabled'] as bool : true,
+    applyOnDisplay: j['applyOnDisplay'] is bool ? j['applyOnDisplay'] as bool : true,
+    applyOnPrompt: j['applyOnPrompt'] is bool ? j['applyOnPrompt'] as bool : true,
+    role: (j['role'] ?? 'ai').toString(),
+    scene: (j['scene'] ?? 'all').toString(),
+    order: j['order'] is int ? j['order'] as int : 0,
+  );
+}
+
 /// 简星 v9：酒馆预设完整结构。
 /// 一个预设 = 采样参数 + 多条提示词条目（正文/角色/开关/顺序）。
 class PresetPrompt {
@@ -17,7 +102,18 @@ class PresetPrompt {
     this.markerKey = '',
     this.injectionDepth = 0,
     this.injectionMode = 'relative',
+    this.thinkingMode = '跟随全局',
+    this.thinkingCustom = '',
   });
+
+  /// 简星 v1.23：思维链正文来源。「跟随全局」用预设自带正文，
+  /// 「自定义」用下面 thinkingCustom 覆盖（点进思维链板块下挂的输入框）。
+  static const String thinkingFollowGlobal = '跟随全局';
+  static const String thinkingUseCustom = '自定义';
+  static const List<String> thinkingModes = <String>[
+    thinkingFollowGlobal,
+    thinkingUseCustom,
+  ];
 
   /// 注入时机选项。「对话末尾」作为独立消息压到聊天历史之后。
   static const String positionNormal = '按顺序';
@@ -48,6 +144,10 @@ class PresetPrompt {
   /// 简星 v1.22：小手机 injection 原始字段，导入导出逐字段保留。
   final int injectionDepth;
   final String injectionMode;
+  /// 简星 v1.23：思维链正文来源（跟随全局 / 自定义）。
+  final String thinkingMode;
+  /// 简星 v1.23：自定义思维链内容（非空且模式=自定义时覆盖预设正文）。
+  final String thinkingCustom;
 
   PresetPrompt copyWith({
     String? identifier,
@@ -63,6 +163,8 @@ class PresetPrompt {
     String? markerKey,
     int? injectionDepth,
     String? injectionMode,
+    String? thinkingMode,
+    String? thinkingCustom,
   }) => PresetPrompt(
     identifier: identifier ?? this.identifier,
     name: name ?? this.name,
@@ -77,6 +179,8 @@ class PresetPrompt {
     markerKey: markerKey ?? this.markerKey,
     injectionDepth: injectionDepth ?? this.injectionDepth,
     injectionMode: injectionMode ?? this.injectionMode,
+    thinkingMode: thinkingMode ?? this.thinkingMode,
+    thinkingCustom: thinkingCustom ?? this.thinkingCustom,
   );
 
   Map<String, dynamic> toJson() => {
@@ -93,6 +197,8 @@ class PresetPrompt {
     'markerKey': markerKey,
     'injectionDepth': injectionDepth,
     'injectionMode': injectionMode,
+    'thinkingMode': thinkingMode,
+    'thinkingCustom': thinkingCustom,
   };
 
   factory PresetPrompt.fromJson(Map<String, dynamic> j) {
@@ -111,6 +217,10 @@ class PresetPrompt {
       markerKey: (j['markerKey'] ?? '').toString(),
       injectionDepth: j['injectionDepth'] is int ? j['injectionDepth'] as int : 0,
       injectionMode: (j['injectionMode'] ?? 'relative').toString(),
+      thinkingMode: thinkingModes.contains((j['thinkingMode'] ?? '').toString())
+          ? (j['thinkingMode'] as String)
+          : thinkingFollowGlobal,
+      thinkingCustom: (j['thinkingCustom'] ?? '').toString(),
     );
   }
 }
@@ -130,6 +240,7 @@ class PresetItem {
     this.maxContext,
     this.rawJson = '',
     this.group = '',
+    this.regexRules = const <PresetRegexRule>[],
   });
 
   final String id;
@@ -146,6 +257,8 @@ class PresetItem {
   final int? maxTokens;
   final int? maxContext;
   final String rawJson;
+  /// 简星 v1.23：预设级正则（仅本预设生效），导入导出逐字段保留。
+  final List<PresetRegexRule> regexRules;
 
   /// 简星 v1.19：真正参与「开头 system / 历史前」注入的条目。
   /// - 分组标题（role=group）只是排版分隔，不进任何注入；
@@ -158,7 +271,7 @@ class PresetItem {
         .where(
           (p) =>
               p.enabled &&
-              p.content.trim().isNotEmpty &&
+              effectiveContent(p).isNotEmpty &&
               p.role != 'group' &&
               p.position != PresetPrompt.positionEnd,
         )
@@ -177,26 +290,26 @@ class PresetItem {
             .where(
               (p) =>
                   p.enabled &&
-                  p.content.trim().isNotEmpty &&
+                  effectiveContent(p).isNotEmpty &&
                   p.role != 'group' &&
                   p.position == PresetPrompt.positionEnd,
             )
             .map((p) => {
                   'role': p.role == 'assistant' ? 'assistant' : 'user',
-                  'content': p.content.trim(),
+                  'content': effectiveContent(p),
                 })
             .toList(),
       );
 
   /// 已启用条目的正文按顺序拼起来，作为本窗口指令 / 从预设载入的内容。
   String get combinedPrompt =>
-      _injectablePrompts.map((p) => p.content.trim()).join('\n\n');
+      _injectablePrompts.map((p) => effectiveContent(p)).join('\n\n');
 
   /// 只取 system 角色的已启用条目，作为窗口 system 指令。
   /// user/assistant 板块由 [rolePreambleJson] 按角色单独注入，不进 system。
   String get systemCombinedPrompt => _injectablePrompts
       .where((p) => p.role == 'system')
-      .map((p) => p.content.trim())
+      .map((p) => effectiveContent(p))
       .join('\n\n');
 
   /// 已启用的非 system 条目，序列化为按角色注入的帧数组。
@@ -205,10 +318,19 @@ class PresetItem {
             .where((p) => p.role != 'system')
             .map((p) => {
                   'role': p.role == 'assistant' ? 'assistant' : 'user',
-                  'content': p.content.trim(),
+                  'content': effectiveContent(p),
                 })
             .toList(),
       );
+
+  /// 简星 v1.23：思维链板块的「自定义思维链内容」非空时覆盖预设正文。
+  /// 0631 输入框原文：「非空则覆盖上面预设」。其他板块原样返回。
+  String effectiveContent(PresetPrompt p) {
+    if (p.markerKey == 'thinking' && p.thinkingCustom.trim().isNotEmpty) {
+      return p.thinkingCustom.trim();
+    }
+    return p.content.trim();
+  }
 
   int get enabledPromptCount => prompts.where((p) => p.enabled).length;
   int get paramCount => [
@@ -228,6 +350,7 @@ class PresetItem {
     double? presencePenalty,
     int? maxTokens,
     int? maxContext,
+    List<PresetRegexRule>? regexRules,
   }) => PresetItem(
     id: id,
     name: name ?? this.name,
@@ -242,6 +365,7 @@ class PresetItem {
     maxTokens: maxTokens ?? this.maxTokens,
     maxContext: maxContext ?? this.maxContext,
     rawJson: rawJson,
+    regexRules: regexRules ?? this.regexRules,
   );
 
   Map<String, dynamic> toJson() => {
@@ -258,6 +382,7 @@ class PresetItem {
     if (maxTokens != null) 'maxTokens': maxTokens,
     if (maxContext != null) 'maxContext': maxContext,
     'rawJson': rawJson,
+    'regexRules': regexRules.map((r) => r.toJson()).toList(),
   };
 
   factory PresetItem.fromJson(Map<String, dynamic> j) {
@@ -270,6 +395,13 @@ class PresetItem {
         : <PresetPrompt>[];
     final rawJson = (j['rawJson'] ?? '').toString();
     final name = (j['name'] ?? '未命名预设').toString();
+    final rawRegex = j['regexRules'];
+    final regexRules = rawRegex is List
+        ? rawRegex
+            .whereType<Map>()
+            .map((r) => PresetRegexRule.fromJson(Map<String, dynamic>.from(r)))
+            .toList()
+        : <PresetRegexRule>[];
     // 简星 v1.18.5：不再从 rawJson 底稿补回「文风设定 / 思维链规划」。
     // 小手机预设导入时 parseTavern 已把 proseCustom / thinkingCustom 提取成正常条目；
     // 这里再补一次，会让用户删掉的条目每次打开都复活、还默认启用、并和用户缝进
@@ -308,6 +440,7 @@ class PresetItem {
       maxTokens: maxTokens ?? _int(raw['maxTokens']),
       maxContext: maxContext ?? _int(raw['maxContext']),
       rawJson: rawJson,
+      regexRules: regexRules,
     );
   }
 
@@ -355,6 +488,32 @@ class PresetItem {
         s.contains('思考链');
   }
 
+  /// 简星 v1.23：小手机 marker 锚点 → 简星「自定义注入时机板块」的映射。
+  /// 只保留简星有对应功能的锚点（L57277 确认清单）；简星没功能的（小号/桥接/
+  /// 关系认知/心智模型/时间感知/日程/健康/功能标签等）一律不导入。
+  /// 结构：(中文名, 锁无开关, 尾部板块, 对话上下文插入点)。
+  static const Map<String, List<dynamic>> markerAnchors =
+      <String, List<dynamic>>{
+        'worldbookJailbreak': <dynamic>['世界书·越狱', true, false, false],
+        'worldbookHigh': <dynamic>['世界书·高深度', true, false, false],
+        'soul': <dynamic>['对话指令', true, false, false],
+        'prose': <dynamic>['文风', true, false, false],
+        'memoryLong': <dynamic>['窗口记忆', false, false, false],
+        'memoryRecap': <dynamic>['回忆', false, false, false],
+        'worldbookMedium': <dynamic>['世界书·中深度', false, false, false],
+        'currentPlot': <dynamic>['当前剧情', false, false, false],
+        'userProfile': <dynamic>['用户资料', false, false, false],
+        'worldbookLow': <dynamic>['世界书·低深度', false, true, false],
+        'format': <dynamic>['输出格式', true, true, false],
+        'thinking': <dynamic>['思维链', false, true, false],
+        'context': <dynamic>['对话上下文', false, false, true],
+      };
+
+  /// 简星 v1.23：尾部板块 marker（位置锁定、仅开关，不可拖动换序）。
+  static const Set<String> tailMarkerKeys = <String>{
+    'worldbookLow', 'format', 'thinking',
+  };
+
   /// 简星 v1.22：新建预设默认板块结构（照小手机预设编辑页，剔除简星没有功能的项目）。
   /// - 「对话上下文」是分隔条（role=group，不进注入）， Pos=对话末尾 的板块发到历史之后；
   /// - 尾部板块（世界书·低深度 / 输出格式 / 思维链）位置锁定、仅开关；
@@ -387,20 +546,23 @@ class PresetItem {
         );
 
     return <PresetPrompt>[
-      block('worldbookJailbreak', '世界书·越狱', markerKey: 'worldbookJailbreak', note: '最高优先的世界书词条'),
-      block('worldbookHigh', '世界书·高深度', markerKey: 'worldbookHigh', note: '重要世界设定'),
-      block('soul', '对话指令', markerKey: 'soul', note: '本窗口的对话指令'),
-      block('prose', '文风', markerKey: 'prose', note: '写作风格与文笔（可点进去编辑）'),
-      block('userProfile', '用户资料', markerKey: 'userProfile', note: '用户人设'),
-      block('memoryLong', '窗口记忆', markerKey: 'memoryLong', note: '人物关系档案'),
-      block('memoryRecap', '回忆', markerKey: 'memoryRecap', note: '最近上下文'),
+      // 0631 截图：前三条是「锁」（无开关、位置固定），文风带锁+可点进去编辑。
+      block('worldbookJailbreak', '世界书·越狱', markerKey: 'worldbookJailbreak', note: '最高优先的世界书词条', cannotDisable: true),
+      block('worldbookHigh', '世界书·高深度', markerKey: 'worldbookHigh', note: '重要世界设定', cannotDisable: true),
+      block('soul', '对话指令', markerKey: 'soul', note: '角色的核心设定与台词范例', cannotDisable: true),
+      block('prose', '文风', markerKey: 'prose', note: '叙事文风（可点进去编辑）', cannotDisable: true),
+      // 0631 截图：这几条是「开关」（可开关、可拖动）。
+      block('userProfile', '用户资料', markerKey: 'userProfile', note: '你的个人资料与近期事实'),
+      block('memoryLong', '窗口记忆', markerKey: 'memoryLong', note: '长期记忆：重要事实与承诺'),
+      block('memoryRecap', '回忆', markerKey: 'memoryRecap', note: '近期对话总结 / 相关往事'),
       block('worldbookMedium', '世界书·中深度', markerKey: 'worldbookMedium', note: '背景世界设定'),
-      block('currentPlot', '当前剧情', markerKey: 'currentPlot', note: '当前场景与进展'),
-      // 对话上下文：分隔条，下面的板块作为独立消息发到历史之后。
-      block('context', '对话上下文', role: 'group', markerKey: 'context', note: '历史消息插入点，排在下面的板块发到历史之后'),
-      block('worldbookLow', '世界书·低深度', markerKey: 'worldbookLow', note: '次要背景', tailLocked: true),
-      block('format', '输出格式', markerKey: 'format', note: '输出格式（不可关）', tailLocked: true, cannotDisable: true),
-      block('thinking', '思维链', markerKey: 'thinking', note: '回复前的内心思考（可点进去编辑）', position: PresetPrompt.positionEnd, tailLocked: true),
+      block('currentPlot', '当前剧情', markerKey: 'currentPlot', note: '本段对话的情节摘要'),
+      // 对话上下文：独立插入点（role=group），下面的板块作为独立消息发到历史之后。
+      block('context', '对话上下文', role: 'group', markerKey: 'context', note: '历史消息插入点。排在它下面的板块会作为独立消息（可设 user/assistant/system）发到历史之后'),
+      // 0631「尾部板块（位置锁定，仅开关）」：世界书·低深度 / 输出格式 / 思维链。
+      block('worldbookLow', '世界书·低深度', markerKey: 'worldbookLow', note: '细节世界设定', tailLocked: true),
+      block('format', '输出格式', markerKey: 'format', note: '[EXEC] 散文输出规则 / 字数（不可关）', tailLocked: true, cannotDisable: true),
+      block('thinking', '思维链', markerKey: 'thinking', note: '回复前的内心思考', position: PresetPrompt.positionEnd, tailLocked: true),
     ];
   }
 
@@ -488,45 +650,49 @@ class PresetItem {
           final injDepth = injMap['depth'] is int ? injMap['depth'] as int : 0;
           final injMode = (injMap['position'] ?? 'relative').toString();
           final markerKey = (pm['key'] ?? '').toString();
-          if (specialText.isNotEmpty) {
-            final isThinking = thinking.trim().isNotEmpty;
+          final markerEnabled = pm['enabled'] is bool ? pm['enabled'] as bool : true;
+          // 简星 v1.23：type=marker 是小手机的「自定义注入时机板块」锚点。
+          // 保留清单里的 → 生成结构板块（按 key 映射中文名/锁/尾部/插入点），
+          // 简星没功能的 → 剔除，绝不自动补预设里没有的板块。
+          if (pm['type'] == 'marker') {
+            final anchor = markerAnchors[markerKey];
+            if (anchor == null) continue; // 剔除清单 / 不认识的锚点
+            final structName = anchor[0] as String;
+            final locked = anchor[1] as bool;
+            final tail = anchor[2] as bool;
+            final isInsertPoint = anchor[3] as bool;
+            final structRole = isInsertPoint ? 'group' : role;
+            // marker 正文藏在 proseCustom / thinkingCustom，合并进同一结构板块，
+            // 不再单独生成「思维链规划 / 文风设定」重复板块。
             prompts.add(PresetPrompt(
-              identifier: prose.trim().isNotEmpty
-                  ? 'jianxing_prose_style'
-                  : 'jianxing_thinking_plan',
-              name: prose.trim().isNotEmpty ? '文风设定' : '思维链规划',
-              content: specialText,
-              role: role,
-              enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
-              systemPrompt: role == 'system',
-              // 简星 v1.22：思维链是小手机的「尾部板块」，默认走对话末尾通道，
-              // 让 Gemini 3.8f 这类遵从度低的模型也能读到格式指令（近因效应）。
-              position: isThinking ? PresetPrompt.positionEnd : PresetPrompt.positionNormal,
-              tailLocked: isThinking,
+              identifier: markerKey,
+              name: structName,
+              content: specialText.trim(),
+              role: structRole,
+              enabled: markerEnabled,
+              systemPrompt: structRole == 'system',
+              position: markerKey == 'thinking'
+                  ? PresetPrompt.positionEnd
+                  : PresetPrompt.positionNormal,
+              tailLocked: tail,
+              cannotDisable: locked,
               markerKey: markerKey,
               injectionDepth: injDepth,
               injectionMode: injMode,
             ));
             continue;
           }
-          if (pm['type'] == 'marker' || text.trim().isEmpty) continue;
-          final blockName = (pm['name'] ?? identifier).toString();
-          // 简星 v1.22：识别思维链/思考类板块（名字或 id/key 含 thinking / 思维 / 思考 / electric），
-          // 默认走对话末尾，兼容 Gemini 3.8f 这类对开头指令遵从度低的模型。
-          final isThinkingBlock = _looksLikeThinking(
-            '$identifier $blockName $markerKey',
-          ) || text.contains('<electric>') || text.contains('PLANNING_OPEN');
+          if (text.trim().isEmpty) continue;
+          // 普通正文板块：按原样导入，不改 role、不乱加锁、不挪注入位置。
+          // 「历史消息插入点」之后的板块走对话末尾，由 marker=context 在 UI 上
+          // 让用户自己决定（导入时保持默认「按顺序」，不擅自搬动正文）。
           prompts.add(PresetPrompt(
             identifier: identifier,
-            name: blockName,
+            name: (pm['name'] ?? identifier).toString(),
             content: text,
             role: role,
             enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
             systemPrompt: role == 'system',
-            position: isThinkingBlock
-                ? PresetPrompt.positionEnd
-                : PresetPrompt.positionNormal,
-            tailLocked: isThinkingBlock,
             markerKey: markerKey,
             injectionDepth: injDepth,
             injectionMode: injMode,
@@ -560,11 +726,20 @@ class PresetItem {
             params[camel] ?? params[snake] ?? map[camel] ?? map[snake],
           );
 
+      // 简星 v1.23：预设级正则 regexRules[] 逐字段导入（仅本预设生效）。
+      final rawRegexRules = map['regexRules'];
+      final regexRules = rawRegexRules is List
+          ? rawRegexRules
+              .whereType<Map>()
+              .map((r) => PresetRegexRule.fromJson(Map<String, dynamic>.from(r)))
+              .toList()
+          : <PresetRegexRule>[];
       out.add(PresetItem(
         id: '${idPrefix}_${DateTime.now().microsecondsSinceEpoch}_${out.length}',
         name: (map['name'] ?? '预设').toString(),
         group: (map['group'] ?? map['category'] ?? map['folder'] ?? '').toString(),
         prompts: prompts,
+        regexRules: regexRules,
         temperature: _num(map['temperature'] ?? map['temperature_v2']),
         topP: paramNum('topP', 'top_p'),
         topK: paramNum('topK', 'top_k'),
