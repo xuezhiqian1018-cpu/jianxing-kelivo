@@ -457,7 +457,9 @@ class PresetItem {
   /// 只补当前缺失的 marker 板块，绝不覆盖用户已改过的正文、开关、role，
   /// 也不复活用户删掉的条目。升级后 structUpgrade=1，下次启动不再重跑。
   static PresetItem upgradeStructure(PresetItem old) {
-    if (old.structUpgrade >= 1) return old;
+    // v1.27.2：升级标记 1→2，让 v1.27.0/1 已升级过(structUpgrade=1)的预设再跑一次，
+    // 修正「结构板块沉到最下面」和「文风/思维链正文没回填」两个问题。
+    if (old.structUpgrade >= 2) return old;
     final raw = old.rawJson.trim();
     if (raw.isEmpty) return old.copyWith(structUpgrade: 1);
     try {
@@ -469,51 +471,50 @@ class PresetItem {
       ref ??= fresh.length == 1 ? fresh.first : null;
       if (ref == null) return old.copyWith(structUpgrade: 1);
 
-      // 现有条目的 identifier / markerKey 集合：一个都不动。
-      final existIds = old.prompts.map((p) => p.identifier).toSet();
-      final existMarkers = old.prompts
-          .where((p) => p.markerKey.isNotEmpty)
-          .map((p) => p.markerKey)
-          .toSet();
-      final merged = <PresetPrompt>[...old.prompts];
+      // v1.27.2：以「源文件底稿」为准重建整个板块顺序，让结构板块回到它们在
+      // blocks[] 里的原始位置（穿插在正文之间），不再被挤到列表末尾。
+      // 用户值保护：已有条目的正文/开关/role 若被用户改过一律不改；只在正文为空时
+      // 用底稿回填（修文风/思维链正文看不到）；用户删掉的条目保持删除，不复活。
+      final oldByMarker = <String, PresetPrompt>{};
+      for (final p in old.prompts) {
+        if (p.markerKey.isNotEmpty) oldByMarker[p.markerKey] = p;
+      }
+      final oldById = <String, PresetPrompt>{};
+      for (final p in old.prompts) {
+        oldById[p.identifier] = p;
+      }
+      final merged = <PresetPrompt>[];
 
-      // 只补「结构板块」(markerKey 在锚点清单里) 且当前确实没有的。
-      // 顺序：插入到参考底稿里它应在的位置——插点卡片放在第一个尾部板块之前。
       for (final fp in ref.prompts) {
-        if (fp.markerKey.isEmpty || !markerAnchors.containsKey(fp.markerKey)) continue;
-        if (existMarkers.contains(fp.markerKey)) continue;
-        final item = PresetPrompt(
-          identifier: fp.identifier,
-          name: fp.name,
-          content: fp.content,
-          role: fp.role,
-          enabled: fp.enabled,
-          systemPrompt: fp.systemPrompt,
-          position: fp.position,
-          note: fp.note,
-          tailLocked: fp.tailLocked,
-          cannotDisable: fp.cannotDisable,
-          markerKey: fp.markerKey,
-          injectionDepth: fp.injectionDepth,
-          injectionMode: fp.injectionMode,
-        );
-        // 尾部板块放到「对话上下文」插入点之后；其它结构板块放到末尾区之前。
-        int insertAt = merged.length;
-        final ctxIdx = merged.indexWhere((x) => x.markerKey == 'context');
-        if (fp.tailLocked) {
-          if (ctxIdx >= 0) insertAt = ctxIdx + 1;
+        final isStruct = fp.markerKey.isNotEmpty &&
+            markerAnchors.containsKey(fp.markerKey);
+        PresetPrompt? exist = isStruct
+            ? oldByMarker[fp.markerKey]
+            : oldById[fp.identifier];
+
+        if (exist == null) {
+          // 结构板块缺失 → 按底稿位置插入（不再一律塞末尾）。
+          // 普通正文板块缺失 = 用户主动删掉的，保持删除，不复活。
+          if (isStruct) merged.add(fp);
+          continue;
         }
-        // 保持与参考底稿相同的相对次序：若上一结构板块已在 merged 中，跟在它后面。
-        final refIdx = ref.prompts.indexOf(fp);
-        for (int k = refIdx - 1; k >= 0; k--) {
-          final prev = ref.prompts[k];
-          if (prev.markerKey.isEmpty) continue;
-          final at = merged.indexWhere((x) => x.markerKey == prev.markerKey);
-          if (at >= 0) { insertAt = at + 1; break; }
+
+        // 已有条目：正文为空但底稿有正文 → 回填；其余字段（开关/role/名字）
+        // 全部沿用旧值，绝不覆盖用户改过的东西。
+        if (exist.content.trim().isEmpty && fp.content.trim().isNotEmpty) {
+          exist = exist.copyWith(content: fp.content);
         }
-        merged.insert(insertAt.clamp(0, merged.length), item);
-        existIds.add(item.identifier);
-        existMarkers.add(item.markerKey);
+        merged.add(exist);
+      }
+
+      // old 里存在、但底稿里没有的条目（用户自己新建的）→ 保留，追加到末尾。
+      final refKeys = ref.prompts.map((p) =>
+          markerAnchors.containsKey(p.markerKey)
+              ? 'm:${p.markerKey}' : 'i:${p.identifier}').toSet();
+      for (final op in old.prompts) {
+        final key = markerAnchors.containsKey(op.markerKey)
+            ? 'm:${op.markerKey}' : 'i:${op.identifier}';
+        if (!refKeys.contains(key)) merged.add(op);
       }
 
       // 正则：旧预设若一条都没有，从底稿补；用户已建（含故意清空）则不动。
@@ -521,7 +522,7 @@ class PresetItem {
       return old.copyWith(
         prompts: merged,
         regexRules: rules,
-        structUpgrade: 1,
+        structUpgrade: 2,
       );
     } catch (_) {
       return old.copyWith(structUpgrade: 1);
