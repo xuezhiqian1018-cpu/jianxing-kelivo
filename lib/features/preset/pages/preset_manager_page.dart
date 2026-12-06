@@ -1463,22 +1463,25 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
 
     // 简星 v1.22：尾部板块位置锁定，不可拖动。
     final canDrag = draggable && !p.tailLocked;
-    final grip = canDrag
-        ? ReorderableDragStartListener(
-            index: listIndex,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Icon(Lucide.GripVertical, size: 14, color: cs.onSurfaceVariant),
-            ),
-          )
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Icon(
-              Lucide.Lock,
-              size: 13,
-              color: cs.onSurfaceVariant.withValues(alpha: .4),
-            ),
-          );
+    // 0631 p1：尾部板块（位置锁定）左侧没有拖拽手柄，普通板块才有。
+    final grip = p.tailLocked
+        ? const SizedBox(width: 0)
+        : canDrag
+            ? ReorderableDragStartListener(
+                index: listIndex,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Icon(Lucide.GripVertical, size: 14, color: cs.onSurfaceVariant),
+                ),
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Icon(
+                  Lucide.Lock,
+                  size: 13,
+                  color: cs.onSurfaceVariant.withValues(alpha: .4),
+                ),
+              );
 
     // 0631：「⇅对话上下文」独立插入点卡片——无 role 下拉、无开关，只有更多按钮。
     // 排在它下面的尾部板块会作为独立消息发到历史之后。
@@ -1587,7 +1590,10 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                   Expanded(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: () => _toggleExpand(p.identifier),
+                      // 0631 p1：只有文风/思维链可点进去编辑正文，其他板块名称不可点。
+                      onTap: (p.markerKey == 'prose')
+                          ? () => _toggleExpand(p.identifier)
+                          : null,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -1612,13 +1618,15 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  // 0631：role 下拉（system/user/assistant）直接显示在卡片主行。
-                  _pillButton(
-                    context,
-                    p.role == 'group' ? '分组' : p.role,
-                    () => _pickRole(realIndex),
-                  ),
+                  // 0631 p1：尾部板块（位置锁定）没有 role 下拉，只有锁/开关。
+                  if (!p.tailLocked) ...[
+                    const SizedBox(width: 4),
+                    _pillButton(
+                      context,
+                      p.role == 'group' ? '分组' : p.role,
+                      () => _pickRole(realIndex),
+                    ),
+                  ],
                   // 0631：文风是「锁但可点进去编辑」，带一个 > 箭头。
                   // 思维链不带此箭头——它是开关，编辑靠下面挂的输入框。
                   if (p.markerKey == 'prose') ...[
@@ -1671,19 +1679,22 @@ class _PresetDetailPageState extends State<PresetDetailPage> {
                         ),
                       ),
                     ),
-                  const SizedBox(width: 4),
-                  GestureDetector(
-                    onTap: () => _showCardMenu(realIndex),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        border: Border.all(color: cardBorder),
-                        borderRadius: BorderRadius.circular(9),
+                  // 0631 p1：尾部板块（位置锁定）没有「更多」按钮。
+                  if (!p.tailLocked) ...[
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      onTap: () => _showCardMenu(realIndex),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: cardBorder),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(Lucide.Ellipsis, size: 16, color: cs.onSurfaceVariant),
                       ),
-                      child: Icon(Lucide.Ellipsis, size: 16, color: cs.onSurfaceVariant),
                     ),
-                  ),
+                  ],
                 ],
               ),
               if (expanded) ...[
