@@ -209,6 +209,19 @@ class SettingsSearchIndex {
     final zh = AppLocalizationsZh();
     final hant = AppLocalizationsZhHant();
     final items = <SettingsSearchItem>[];
+    // 简星：以下母功能已经删除（工作区/技能/手机控制/MCP/助手等随时机入口一并移除），
+    // 页面代码仍保留在仓库里，但不再进入设置搜索，避免搜到已删功能的子项。
+    const removedDestinations = <SettingsSearchDestination>{
+      SettingsSearchDestination.phoneControl,
+      SettingsSearchDestination.assistant,
+      SettingsSearchDestination.mcp,
+      SettingsSearchDestination.workspace,
+      SettingsSearchDestination.skills,
+      SettingsSearchDestination.quickPhrases,
+      SettingsSearchDestination.networkProxy,
+      SettingsSearchDestination.scheduledTasks,
+      SettingsSearchDestination.toolSchemas,
+    };
     void add(
       String id,
       SettingsSearchDestination destination,
@@ -217,6 +230,7 @@ class SettingsSearchIndex {
       bool page = false,
       String? targetLabel,
     }) {
+      if (removedDestinations.contains(destination)) return;
       final path = <String>[
         l.settingsPageTitle,
         if (destination.isDisplaySection ||
