@@ -5168,6 +5168,7 @@
   "worldBookGroupActions": "Действия с группой",
   "worldBookGroupLabel": "Группа",
   "worldBookOrder": "Настроить порядок внедрения",
+  "worldBookGroupOrder": "Изменить порядок групп",
   "worldBookGroupSelectedBooks": "{count, plural, one{Выбрана {count} книга} few{Выбрано {count} книги} many{Выбрано {count} книг} other{Выбрано {count} книги}}",
   "worldBookGroupUngrouped": "Без группы",
   "worldBookGroupNew": "Новая группа",
