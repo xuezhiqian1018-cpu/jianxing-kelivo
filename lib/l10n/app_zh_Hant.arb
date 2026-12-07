@@ -5168,6 +5168,7 @@
   "worldBookGroupActions": "群組操作",
   "worldBookGroupLabel": "分組",
   "worldBookOrder": "調整注入順序",
+  "worldBookGroupOrder": "調整分組順序",
   "worldBookGroupSelectedBooks": "{count, plural, =1{已選 1 本書} other{已選 {count} 本書}}",
   "worldBookGroupUngrouped": "未分組",
   "worldBookGroupNew": "新增分組",
