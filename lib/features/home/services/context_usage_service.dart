@@ -20,12 +20,14 @@ import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/world_book_provider.dart';
 import '../../../core/services/chat/chat_service.dart';
 import '../../../core/services/logging/flutter_logger.dart';
+import '../../../core/services/memory/memory_prompts.dart';
 import '../../../core/services/memory/memory_snapshot.dart';
 import '../../../core/services/model_catalog/model_catalog_service.dart';
 import '../../../core/services/model_spec/model_list_metadata_cache.dart';
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../utils/model_display_helper.dart';
 import 'context_assembly.dart';
+import 'context_usage_receipt.dart';
 import 'draft_token_counter.dart';
 
 enum ContextUsageState {
@@ -38,10 +40,58 @@ enum ContextUsageState {
   opaque,
 }
 
+/// 决定「这一次请求算出来的 token 数还能不能代表现在」的全部输入。
+/// 逐项写出来而不是塞进一个 Object，是为了能给存档算一个稳定的指纹
+/// （见 [contextUsageFingerprint]）。
+typedef ContextUsageSettings = (
+  String providerKey,
+  String modelId,
+  String? assistantId,
+  ProviderKind kind,
+  ModelSpec spec,
+  String budgetJson,
+  String assistantJson,
+  bool legacyMemoryMode,
+  int memoryInjectionMaxItems,
+  MemoryPromptLang memoryLang,
+  String memoryRulesEn,
+  String memoryRulesZh,
+  String legacyMemoryEn,
+  String legacyMemoryZh,
+  String instructionsPrompt,
+  String worldBooksJson,
+);
+
 typedef ContextUsageConfiguration = ({
-  Object settings,
+  ContextUsageSettings settings,
   String? memorySnapshotHash,
 });
+
+/// 给「同一套请求配置」算一个字符串指纹，只用于跨启动比对存档是否还有效。
+///
+/// 不参与运行时判断（运行时仍然比对整个 configuration 记录），所以这里
+/// 可以忽略模型规格对象本身（它随模型列表刷新会变，但不会改变实测总量）。
+String contextUsageFingerprint(ContextUsageConfiguration configuration) {
+  final s = configuration.settings;
+  return jsonEncode([
+    s.$1,
+    s.$2,
+    s.$3,
+    s.$4.name,
+    s.$6,
+    s.$7,
+    s.$8,
+    s.$9,
+    s.$10.name,
+    s.$11,
+    s.$12,
+    s.$13,
+    s.$14,
+    s.$15,
+    s.$16,
+    configuration.memorySnapshotHash,
+  ]);
+}
 
 Future<String?> readContextMemorySnapshotHash({
   required ChatDatabaseRepository? repository,
@@ -162,6 +212,39 @@ class ContextUsageBuckets {
       mcpTools;
 
   int get total => nonDraftTotal + draft;
+
+  /// 存档用的固定顺序，与 [ContextUsageReceipt.valueKeys] 一一对应。
+  List<int> get storedValues => [
+    system,
+    injections,
+    history,
+    tools,
+    attachments,
+    memory,
+    worldBook,
+    skills,
+    workspace,
+    search,
+    mcpTools,
+  ];
+
+  factory ContextUsageBuckets.fromStoredValues(
+    List<int> values, {
+    int draft = 0,
+  }) => ContextUsageBuckets(
+    system: values[0],
+    injections: values[1],
+    history: values[2],
+    tools: values[3],
+    attachments: values[4],
+    draft: draft,
+    memory: values[5],
+    worldBook: values[6],
+    skills: values[7],
+    workspace: values[8],
+    search: values[9],
+    mcpTools: values[10],
+  );
 
   ContextUsageBuckets copyWith({
     int? system,
@@ -341,8 +424,10 @@ class ContextUsageService extends ChangeNotifier {
     this._memories,
     this._assemble,
     this._staleRefreshDelay = const Duration(milliseconds: 800),
+    ContextUsageReceiptStore? receipts,
     Future<T> Function<T>(T Function() computation)? runEstimate,
-  }) : _runEstimate = runEstimate ?? Isolate.run {
+  }) : _receipts = receipts ?? ContextUsageReceiptStore(),
+       _runEstimate = runEstimate ?? Isolate.run {
     _settings.addListener(_onSettingsOrAssistantChanged);
     _assistants.addListener(_onSettingsOrAssistantChanged);
     _instructions.addListener(_onSettingsOrAssistantChanged);
@@ -371,6 +456,10 @@ class ContextUsageService extends ChangeNotifier {
   final Map<String, Object?> _snapshotConfigurations = <String, Object?>{};
   final Map<String, String?> _memorySnapshotHashes = {};
   final Map<String, DraftTokenCounter> _draftCounters = {};
+
+  /// 跨启动保存的实测回执（不碰聊天数据库，只走 SharedPreferences）。
+  final ContextUsageReceiptStore _receipts;
+  Future<void>? _receiptsReady;
 
   String? _activeConversationId;
   VoidCallback? _revisionListener;
@@ -444,8 +533,25 @@ class ContextUsageService extends ChangeNotifier {
         _scheduleRefresh(conversationId);
       }
       _syncResolvedIdentity();
+      // 冷启动/切回对话时先把上次的实测值接上，这一步只读一份小存档，不算 token。
+      if (_snapshots[conversationId] == null) {
+        unawaited(_restoreReceiptFor(conversationId));
+      }
     }
     notifyListeners();
+  }
+
+  Future<void> _restoreReceiptFor(String conversationId) async {
+    final initial = _resolvedIdentity(conversationId);
+    if (initial == null) return;
+    final revision = _chatService.contextRevision(conversationId);
+    final memoryHash = await _readMemoryHash(initial);
+    if (_disposed) return;
+    _memorySnapshotHashes[conversationId] = memoryHash;
+    if (_chatService.contextRevision(conversationId) != revision) return;
+    final resolved = _resolvedIdentity(conversationId);
+    if (resolved == null) return;
+    await _restoreReceipt(conversationId, revision, resolved);
   }
 
   /// Callers do not await this, so a failure falls back to an estimate
@@ -610,6 +716,9 @@ class ContextUsageService extends ChangeNotifier {
       }
       _memorySnapshotHashes[conversationId] = memoryHash;
       final resolved = _resolvedIdentity(conversationId)!;
+      // 重启后先接回上回的实测值，面板不用先退回估算再慢慢变准。
+      await _restoreReceipt(conversationId, revision, resolved);
+      if (_disposed || _memoryChecks[conversationId] != check) return;
       final existing = _snapshots[conversationId];
       if (!force &&
           existing != null &&
@@ -698,7 +807,7 @@ class ContextUsageService extends ChangeNotifier {
         search: estimated.search,
         mcpTools: estimated.mcpTools,
       );
-      _snapshots[conversationId] = _snapshotFromEstimate(
+      final snapshot = _snapshotFromEstimate(
         conversationId: conversationId,
         revision: revision,
         resolved: resolved,
@@ -707,6 +816,8 @@ class ContextUsageService extends ChangeNotifier {
           (m) => m[nativeCompactionMessageKey] is Map,
         ),
       );
+      _snapshots[conversationId] = snapshot;
+      _saveReceipt(conversationId, revision, resolved, snapshot);
       notifyListeners();
     } catch (error, stack) {
       if (_disposed ||
@@ -841,6 +952,98 @@ class ContextUsageService extends ChangeNotifier {
       assistantId: resolved.assistantId,
       computedAt: DateTime.now(),
       lastRequestInputTokens: lastRequestInputTokens,
+    );
+  }
+
+  /// 冷启动后把上次的实测值接回来：模型、助手、配置指纹、上下文版本号
+  /// 全都对得上才用，否则当作没有存档。
+  Future<void> _restoreReceipt(
+    String conversationId,
+    int revision,
+    _ResolvedIdentity resolved,
+  ) async {
+    if (_anchors[conversationId] != null) return;
+    try {
+      await (_receiptsReady ??= _receipts.ensureLoaded());
+      if (_disposed) return;
+      final receipt = _receipts.read(conversationId);
+      if (receipt == null) return;
+      if (receipt.providerKey != resolved.providerKey ||
+          receipt.modelId != resolved.modelId ||
+          receipt.assistantId != resolved.assistantId ||
+          receipt.revision != revision ||
+          receipt.fingerprint !=
+              contextUsageFingerprint(resolved.configuration)) {
+        return;
+      }
+      if (_chatService.contextRevision(conversationId) != revision) return;
+      final computedAt = receipt.computedAt.toLocal();
+      _anchors[conversationId] = _ExactAnchor(
+        total: receipt.total,
+        revision: revision,
+        computedAt: computedAt,
+        providerKey: receipt.providerKey,
+        modelId: receipt.modelId,
+        assistantId: receipt.assistantId,
+        configuration: resolved.configuration,
+      );
+      final storedBuckets = receipt.buckets;
+      // 没有分段数值时只接回锚点，让随后的估算按这个实测总量做校准。
+      if (storedBuckets == null) return;
+      final draft = _draftCounters[conversationId]?.tokens ?? 0;
+      _snapshotConfigurations[conversationId] = resolved.configuration;
+      _snapshots[conversationId] = ContextUsageSnapshot(
+        state: ContextUsageState.exact,
+        buckets: ContextUsageBuckets.fromStoredValues(
+          storedBuckets,
+          draft: draft,
+        ),
+        usedTokens: receipt.total + draft,
+        contextWindow: resolved.contextWindow,
+        conversationId: conversationId,
+        revision: revision,
+        providerKey: resolved.providerKey,
+        modelId: resolved.modelId,
+        assistantId: resolved.assistantId,
+        computedAt: computedAt,
+        calibrated: true,
+        lastRequestInputTokens: receipt.inputTokens,
+      );
+      notifyListeners();
+    } catch (error) {
+      FlutterLogger.log('上下文用量回执读取失败：$error', tag: 'ContextUsage');
+    }
+  }
+
+  /// 只在拿到了「已校准」的结果时落盘，估算值不写，免得下次启动拿估算冒充实测。
+  void _saveReceipt(
+    String conversationId,
+    int revision,
+    _ResolvedIdentity resolved,
+    ContextUsageSnapshot snapshot,
+  ) {
+    if (snapshot.state != ContextUsageState.exact) return;
+    if (snapshot.hasUnknownNativeTokens) return;
+    final buckets = snapshot.buckets;
+    final total = snapshot.usedTokens - buckets.draft;
+    if (total <= 0) return;
+    unawaited(
+      _receipts.write(
+        conversationId,
+        ContextUsageReceipt(
+          providerKey: resolved.providerKey,
+          modelId: resolved.modelId,
+          assistantId: resolved.assistantId,
+          fingerprint: contextUsageFingerprint(resolved.configuration),
+          revision: revision,
+          total: total,
+          inputTokens: snapshot.lastRequestInputTokens,
+          computedAt: snapshot.computedAt ?? DateTime.now(),
+          buckets: buckets.nonDraftTotal == total
+              ? buckets.storedValues
+              : null,
+        ),
+      ),
     );
   }
 
@@ -1029,7 +1232,7 @@ class _ExactAnchor {
   final String providerKey;
   final String modelId;
   final String? assistantId;
-  final Object? configuration;
+  final ContextUsageConfiguration configuration;
 }
 
 class _ResolvedIdentity {
@@ -1049,7 +1252,7 @@ class _ResolvedIdentity {
   final ProviderKind kind;
   final ModelSpec spec;
   final Assistant? assistant;
-  final Object configuration;
+  final ContextUsageConfiguration configuration;
 
   int? get contextWindow => spec.contextWindow;
 }
