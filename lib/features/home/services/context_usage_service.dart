@@ -630,6 +630,7 @@ class ContextUsageService extends ChangeNotifier {
     if (requestRevision != revision ||
         _chatService.contextRevision(conversationId) != revision ||
         requestConfiguration == null ||
+        requestConfiguration is! ContextUsageConfiguration ||
         resolved == null ||
         resolved.providerKey != providerKey ||
         resolved.modelId != modelId ||
