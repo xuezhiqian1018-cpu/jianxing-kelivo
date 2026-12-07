@@ -23121,6 +23121,10 @@
     "description": "Label of the folder field in the World Book editor and title of its group picker. This sets which folder contains the book."
   },
   "worldBookOrder": "Arrange injection order",
+  "worldBookGroupOrder": "Reorder groups",
+  "@worldBookGroupOrder": {
+    "description": "Menu action and page title in World Book settings for dragging user-created groups into their preferred display order."
+  },
   "@worldBookOrder": {
     "description": "Menu action and page title in World Book settings for dragging all books into the order used to break ties between entries with the same priority."
   },
