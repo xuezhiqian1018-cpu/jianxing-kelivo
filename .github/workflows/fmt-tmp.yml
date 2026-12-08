@@ -1,0 +1,37 @@
+name: fmt-tmp
+on:
+  push:
+    branches: [fix/memory-1.28]
+    paths:
+      - .github/workflows/fmt-tmp.yml
+permissions:
+  contents: write
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/memory-1.28
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+      - name: Format changed files
+        run: |
+          dart format \
+            lib/core/models/conversation_prompt_settings.dart \
+            lib/core/database/chat_database_repository.dart \
+            lib/core/services/chat/chat_service.dart \
+            lib/features/home/controllers/chat_actions.dart \
+            lib/features/home/services/message_builder_service.dart \
+            lib/features/home/services/message_generation_service.dart
+      - name: Commit and push
+        run: |
+          git config user.email dev@local
+          git config user.name fmt-bot
+          git add -A
+          git diff --cached --quiet && echo "no change" || git commit -m "chore: dart format (auto)"
+          git push origin HEAD:fix/memory-1.28
