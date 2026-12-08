@@ -1,0 +1,33 @@
+name: Audit
+on: workflow_dispatch:
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+      - name: pub get
+        run: flutter pub get || true
+      - name: pub get markstream
+        working-directory: dependencies/markstream
+        run: flutter pub get || true
+      - name: analyze lib (errors and warnings)
+        run: |
+          dart analyze lib > /tmp/an.txt 2>&1 || true
+          echo "===== SUMMARY ====="
+          grep -cE '^\s*(error|warning)' /tmp/an.txt || true
+          echo "===== ERRORS ====="
+          grep -E '^\s*error' /tmp/an.txt | head -120 || true
+          echo "===== WARNINGS ====="
+          grep -E '^\s*warning' /tmp/an.txt | head -120 || true
+          echo "===== HINTS TOP ====="
+          grep -E '^\s*info' /tmp/an.txt | sed 's/ - .*//' | awk '{print $NF}' | sort | uniq -c | sort -rn | head -40 || true
+      - name: analyze markstream
+        working-directory: dependencies/markstream
+        run: dart analyze lib 2>&1 | grep -E '^\s*(error|warning)' | head -60 || true
+      - name: unit tests
+        run: timeout 900 flutter test > /tmp/t.txt 2>&1 || true; tail -60 /tmp/t.txt
