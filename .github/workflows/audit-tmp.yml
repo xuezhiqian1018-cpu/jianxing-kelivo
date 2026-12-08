@@ -1,0 +1,22 @@
+name: audit-tmp
+on:
+  push:
+    branches: [fix/memory-1.28]
+    paths:
+      - .github/workflows/audit-tmp.yml
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/memory-1.28
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+      - name: pub get
+        run: flutter pub get --enforce-lockfile
+      - name: analyze lib
+        run: flutter analyze lib
