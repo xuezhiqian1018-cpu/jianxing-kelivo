@@ -5,7 +5,9 @@ import '../../../core/services/tools/view_image_tool.dart';
 import '../../../core/models/image_context.dart';
 import '../../chat/utils/image_context_budget_error.dart';
 import '../../chat/utils/image_generation_error.dart';
+
 import 'dart:math' as math;
+
 import '../../../core/models/native_compaction.dart';
 import '../../../core/services/api/native_compaction_context.dart';
 import '../../../core/services/chat/chat_context_reader.dart';
@@ -15,15 +17,19 @@ import '../../../core/services/api/request_history_context.dart';
 import '../../../core/services/api/request_image_context.dart';
 import '../../../core/services/api/response_incomplete_exception.dart';
 import '../../../core/services/api/request_token_estimate.dart';
-import '../../../core/models/token_usage.dart' show jxContextBreakdownArtifactKind;
+import '../../../core/models/token_usage.dart'
+    show jxContextBreakdownArtifactKind;
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../core/models/context_operation.dart';
 import '../../../core/models/context_compression_task.dart';
 import '../../../core/services/auth/provider_oauth_service.dart';
+
 import 'dart:async';
 import 'dart:collection';
+
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/database/generation_run.dart';
 import '../../../core/models/assistant.dart';
 import '../../../core/models/chat_input_data.dart';
@@ -1667,12 +1673,10 @@ class ChatActions {
   }) async {
     // Avoid using BuildContext across async gaps (this class holds a BuildContext).
     final settings = contextProvider.read<SettingsProvider>();
-    final beforeFixedStartMessage = AppLocalizations.of(
-      contextProvider,
-    )!.contextBeforeFixedStart;
-    final atFixedStartMessage = AppLocalizations.of(
-      contextProvider,
-    )!.contextRegenerateFixedStart;
+    final beforeFixedStartMessage = AppLocalizations.of(contextProvider)!
+        .contextBeforeFixedStart;
+    final atFixedStartMessage = AppLocalizations.of(contextProvider)!
+        .contextRegenerateFixedStart;
     final truncateFuture =
         !preserveFollowingMessages && settings.regenerateDeleteTrailingMessages;
     final assistantProvider = contextProvider.read<AssistantProvider>();
@@ -1911,7 +1915,9 @@ class ChatActions {
             );
 
         // 简星 v1.8.0：落库本轮上下文分类快照
-        unawaited(_persistBreakdown(assistantMessage.id, prepared.breakdownJson));
+        unawaited(
+          _persistBreakdown(assistantMessage.id, prepared.breakdownJson),
+        );
 
         // Build user image paths
         final userImagePaths = messageGenerationService.buildUserImagePaths(
@@ -3001,13 +3007,11 @@ class ChatActions {
   /// 简星 v1.18.3 诊断：仅在"请求日志"开关打开时写 logs.txt。
   /// 每帧只记录四个正文长度数字，用来定位"正文写了很长突然变思考链、
   /// 正文整段没"到底发生在哪一层。不记录任何聊天正文；全程 try/catch，绝不影响正常生成。
-  void _diagLogFrame(
-    stream_ctrl.StreamingState state,
-    StreamChunk chunk,
-  ) {
+  void _diagLogFrame(stream_ctrl.StreamingState state, StreamChunk chunk) {
     if (!diag_log.RequestLogger.enabled) return;
     // 只记录会改变正文/思考的帧，工具/usage 帧跳过，避免刷屏。
-    final isTextFrame = chunk is TextDelta ||
+    final isTextFrame =
+        chunk is TextDelta ||
         chunk is ReasoningDelta ||
         chunk is ReasoningStart ||
         chunk is ReasoningEnd ||
@@ -3376,8 +3380,7 @@ class ChatActions {
         next.remove(ConversationPromptSettings.windowMemoryBackupCountKey);
         next.remove(ConversationPromptSettings.windowMemoryBackupMsgKey);
         if (prevCount is int) {
-          next[ConversationPromptSettings.windowMemoryLastCountKey] =
-              prevCount;
+          next[ConversationPromptSettings.windowMemoryLastCountKey] = prevCount;
         } else {
           next.remove(ConversationPromptSettings.windowMemoryLastCountKey);
         }
@@ -3432,8 +3435,9 @@ class ChatActions {
     // 轮数按「折叠后的消息条数」算，重roll/编辑不虚增。全程纯本地，零请求。
     try {
       final currentConv = chatService.getConversation(conversationId);
-      final hasWindowMemPending = currentConv?.extras[
-              ConversationPromptSettings.windowMemoryPendingKey] !=
+      final hasWindowMemPending =
+          currentConv?.extras[ConversationPromptSettings
+              .windowMemoryPendingKey] !=
           null;
       await chatService.updateConversationExtras(conversationId, (extras) {
         final next = Map<String, dynamic>.from(extras);
@@ -3457,10 +3461,11 @@ class ChatActions {
               conversationId,
             );
             final prevSummary = currentConv?.summary ?? '';
-            final prevCount =
-                currentConv?.extras[
-                    ConversationPromptSettings.windowMemoryLastCountKey];
-            await chatService.updateConversationExtras(conversationId, (extras) {
+            final prevCount = currentConv
+                ?.extras[ConversationPromptSettings.windowMemoryLastCountKey];
+            await chatService.updateConversationExtras(conversationId, (
+              extras,
+            ) {
               final next = Map<String, dynamic>.from(extras);
               next[ConversationPromptSettings.windowMemoryBackupSummaryKey] =
                   prevSummary;
@@ -3474,8 +3479,7 @@ class ChatActions {
               }
               next[ConversationPromptSettings.windowMemoryBackupMsgKey] =
                   state.messageId;
-              next[ConversationPromptSettings.windowMemoryLastCountKey] =
-                  count;
+              next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
               return next;
             });
             await chatService.updateConversationSummary(

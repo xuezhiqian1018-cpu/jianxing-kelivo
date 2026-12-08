@@ -1,4 +1,5 @@
 import 'package:Kelivo/utils/utf16_safe_cut.dart';
+
 import '../models/carried_original.dart';
 import '../models/attachment_retention.dart';
 import 'compression_repository.dart';
@@ -11,19 +12,26 @@ import '../utils/conversation_fork_title.dart';
 import '../models/quote_ref.dart';
 import '../../features/chat/models/conversation_find_candidate.dart';
 import '../../features/chat/services/conversation_find_worker.dart';
+
 import 'package:Kelivo/features/search/utils/searchable_text.dart';
 import 'package:Kelivo/features/intelligent_ui/storage/ui_search_index.dart';
 import 'package:Kelivo/features/intelligent_ui/text/ui_search_text.dart';
+
 import '../../features/intelligent_ui/host/ui_context_submission.dart';
 import '../../features/intelligent_ui/models/ui_context_attachment.dart';
+
 import 'dart:async';
 import 'dart:collection';
+
 import '../../features/intelligent_ui/storage/ui_state_repository.dart';
 import '../../features/intelligent_ui/storage/ui_state_transfer.dart';
 import '../../features/intelligent_ui/host/ui_source_map.dart';
+
 import 'package:Kelivo/core/models/tool_permission_mode.dart';
+
 import '../models/composer_draft.dart';
 import 'composer_draft_store.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -431,9 +439,8 @@ class ChatDatabaseRepository {
           ),
         );
         try {
-          await Migrator(
-            schemaDatabase,
-          ).create(schemaDatabase.idxTimelineGenerationTarget);
+          await Migrator(schemaDatabase)
+              .create(schemaDatabase.idxTimelineGenerationTarget);
           await GenUiDerivedSchema.rebuild(schemaDatabase);
         } finally {
           await schemaDatabase.close();
@@ -2280,9 +2287,8 @@ class ChatDatabaseRepository {
               'truncate': conversation.truncateIndex,
               'summary': conversation.summary,
               'contextOperations': operations.map((op) => op.toJson()).toList(),
-              'imageContext': (await readImageContextSettings(
-                conversationId,
-              )).toJson(),
+              'imageContext': (await readImageContextSettings(conversationId))
+                  .toJson(),
               'extras': conversation.extras,
               'model': [
                 conversation.chatModelProvider,
@@ -2347,19 +2353,15 @@ class ChatDatabaseRepository {
   /// 窗口记忆的 6 轮节奏用它，重roll/编辑不再虚增轮数。
   Future<int> getTimelineGroupCount(String conversationId) async {
     await _timelineIndex.ensureConversation(conversationId);
-    return _observer.measure(
-      ChatDatabaseOperation.queryMessageCount,
-      () async {
-        final row = await _db
-            .customSelect(
-              'SELECT group_count FROM timeline_state WHERE conversation_id = ?',
-              variables: [Variable<String>(conversationId)],
-            )
-            .getSingleOrNull();
-        return row?.read<int>('group_count') ?? 0;
-      },
-      resultCount: (count) => count,
-    );
+    return _observer.measure(ChatDatabaseOperation.queryMessageCount, () async {
+      final row = await _db
+          .customSelect(
+            'SELECT group_count FROM timeline_state WHERE conversation_id = ?',
+            variables: [Variable<String>(conversationId)],
+          )
+          .getSingleOrNull();
+      return row?.read<int>('group_count') ?? 0;
+    }, resultCount: (count) => count);
   }
 
   /// 简星 v1.28：查一条消息的消息组与版本号，供窗口记忆判断是否被重roll/编辑。
@@ -2373,7 +2375,10 @@ class ChatDatabaseRepository {
         )
         .getSingleOrNull();
     if (row == null) return null;
-    return (groupId: row.read<String>('gid'), version: row.read<int>('version'));
+    return (
+      groupId: row.read<String>('gid'),
+      version: row.read<int>('version'),
+    );
   }
 
   Future<int> getMessageCount(String conversationId) async {
@@ -4633,9 +4638,8 @@ ORDER BY m.message_order DESC LIMIT 20
   }
 
   Future<int> getAttachmentRetentionDays() async => AttachmentRetention.days(
-    await BusinessRepository(
-      _db,
-    ).getPreference(AttachmentRetention.preferenceKey),
+    await BusinessRepository(_db)
+        .getPreference(AttachmentRetention.preferenceKey),
   );
 
   /// Shift queued deadlines by the policy change, preserving time already spent
@@ -5030,9 +5034,8 @@ ORDER BY m.message_order DESC LIMIT 20
   }
 
   bool _requiresCjkFallback(String token) {
-    return RegExp(
-      r'[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]',
-    ).hasMatch(token);
+    return RegExp(r'[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]')
+        .hasMatch(token);
   }
 
   Future<void> _ensureMessageSearchFts() async {
@@ -7421,9 +7424,8 @@ ORDER BY m.message_order DESC LIMIT 20
         [entry.value, targetId, targetGroupId, entry.key],
       );
       final quoteExtras = sourceMessage.read<String>('extras_json');
-      if (QuoteRef.decodeList(
-        _decodeExtrasJson(quoteExtras)['quotes'],
-      ).isNotEmpty) {
+      if (QuoteRef.decodeList(_decodeExtrasJson(quoteExtras)['quotes'])
+          .isNotEmpty) {
         importedQuoteExtras[entry.value] = quoteExtras;
       }
       await _db.customStatement(

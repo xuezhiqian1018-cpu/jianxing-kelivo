@@ -6,11 +6,15 @@ import '../../intelligent_ui/host/ui_user_context_parts.dart';
 import '../../intelligent_ui/models/ui_context_attachment.dart';
 import '../../../utils/utf16_safe_cut.dart';
 import '../../chat/utils/thinking_tag_parser.dart';
+
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
+
 import 'dart:convert';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/database/chat_database_repository.dart';
 import '../../../core/models/assistant.dart';
 import '../../../core/models/chat_input_data.dart';
@@ -746,7 +750,8 @@ class MessageBuilderService {
     var keptReasoning = 0;
     for (var i = out.length - 1; i >= 0; i--) {
       if (out[i]['role'] != 'assistant') continue;
-      final hasReasoning = out[i].containsKey('reasoning_content') ||
+      final hasReasoning =
+          out[i].containsKey('reasoning_content') ||
           out[i].containsKey('reasoning_details');
       if (!hasReasoning) continue;
       keptReasoning++;
@@ -2116,7 +2121,8 @@ class MessageBuilderService {
     if (raw is! String || raw.isEmpty) return const <Map<String, dynamic>>[];
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return const <Map<String, dynamic>>[];
+      if (decoded is! Map<String, dynamic>)
+        return const <Map<String, dynamic>>[];
       final prompts = decoded['prompts'];
       if (prompts is! List) return const <Map<String, dynamic>>[];
       final out = <Map<String, dynamic>>[];
@@ -2174,7 +2180,8 @@ class MessageBuilderService {
     }
     // 简星 v1.6.0：本轮新写的【】设定，额外当"本轮必须遵守的指令"发一次，
     // 防止模型把刚刚补充的设定当成普通背景而忽略。用完即清，不沿用、不累积。
-    final activeSetting = conversation?.extras[ConversationPromptSettings.activeSettingKey];
+    final activeSetting =
+        conversation?.extras[ConversationPromptSettings.activeSettingKey];
     if (activeSetting is String && activeSetting.trim().isNotEmpty) {
       extraInstructions.add(
         '【本轮新增设定｜必须遵守】\n${activeSetting.trim()}\n'
@@ -2240,9 +2247,7 @@ class MessageBuilderService {
     // 简星：本轮生效指令——只认当前消息写的，没写就为空、不沿用上一轮，必须遵守。
     final activeInstruction = convSettings.activeInstruction.trim();
     if (activeInstruction.isNotEmpty) {
-      extraInstructions.add(
-        '【本轮生效指令｜必须遵守】\n$activeInstruction',
-      );
+      extraInstructions.add('【本轮生效指令｜必须遵守】\n$activeInstruction');
       extraKinds.add('activeInstruction');
     }
     // 简星：排版引导（用户在设置页可编辑），教模型按格式输出对话/拟声/旁白。
@@ -2311,7 +2316,8 @@ class MessageBuilderService {
     // 与 system 分开，避免"示范发言"被当成系统规矩。
     // 与会话 system 正文同一道会话级手动开关：本窗口没开「启用本窗口系统提示」就不注入，
     // 保证预设不会自动生效，必须用户自己在每个窗口手动开启。
-    final preambleRaw = conversation?.extras[ConversationPromptSettings.rolePreambleKey];
+    final preambleRaw =
+        conversation?.extras[ConversationPromptSettings.rolePreambleKey];
     // 显式判空：让 Dart 流分析把 assistant 提升为非空（buildPlaceholders 需要非空 Assistant）。
     if (assistant != null &&
         convSettings.systemPromptEnabled &&
@@ -2360,7 +2366,8 @@ class MessageBuilderService {
               });
             }
             var insertAt = 0;
-            if (apiMessages.isNotEmpty && apiMessages.first['role'] == 'system') {
+            if (apiMessages.isNotEmpty &&
+                apiMessages.first['role'] == 'system') {
               insertAt = 1;
             }
             apiMessages.insertAll(insertAt, frames);
@@ -2372,7 +2379,8 @@ class MessageBuilderService {
     // 简星 v1.22：预设里「对话末尾」位置的板块，作为独立消息压到聊天历史之后。
     // 这是「自定义注入时机」的真正落点：离输出最近，近因效应最高。
     // 不夹带任何额外执行规则，格式完全交给预设正文，换任何预设都通用。
-    final postRaw = conversation?.extras[ConversationPromptSettings.presetPostHistoryKey];
+    final postRaw =
+        conversation?.extras[ConversationPromptSettings.presetPostHistoryKey];
     if (postRaw is String && postRaw.trim().isNotEmpty) {
       final marker = 'jianxing_preset_post_history';
       final alreadyThere = apiMessages.any(
@@ -2509,7 +2517,8 @@ class MessageBuilderService {
           // 不再读窗口记忆专用的 c.summary，两个功能彻底分开。
           final timestamp = c.updatedAt.toIso8601String().substring(0, 10);
           final title = c.title.trim();
-          final rawRecall = c.extras[ConversationPromptSettings.recallSummaryExtrasKey];
+          final rawRecall =
+              c.extras[ConversationPromptSettings.recallSummaryExtrasKey];
           final summary = (rawRecall is String ? rawRecall : '').trim();
           if (summary.isNotEmpty) {
             sb.writeln('  $timestamp: $title || $summary');
@@ -2864,10 +2873,7 @@ class MessageBuilderService {
             message,
             source: ContextSource.worldBook,
             length: (message['content'] ?? '').toString().length,
-            meta: {
-              'position': position.toJson(),
-              'jxEntries': entries,
-            },
+            meta: {'position': position.toJson(), 'jxEntries': entries},
           );
           result.add(message);
         }
