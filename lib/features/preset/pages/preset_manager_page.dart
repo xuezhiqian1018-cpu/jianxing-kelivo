@@ -194,6 +194,26 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
     }
   }
 
+  /// 简星 v1.28.0：单独导出某一个预设。
+  /// 一个文件只装一个预设，方便单独分享/备份；文件格式与「导出全部」一致
+  /// （字符串数组，元素是 json 字符串），所以本页导入、其他 App 导入都认。
+  Future<void> _exportOne(int index) async {
+    if (index < 0 || index >= _items.length) return;
+    final item = _items[index];
+    try {
+      final rawName = item.name.trim().isEmpty ? '未命名预设' : item.name.trim();
+      final safeName = rawName.replaceAll(RegExp(r'[\\/:*?"<>|\s]+'), '_');
+      final content = jsonEncode(<String>[jsonEncode(item.toJson())]);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/简星预设-$safeName.json');
+      await file.writeAsString(content);
+      await SharePlus.instance.share(ShareParams(files: [XFile(file.path)]));
+      _toast('已导出「$rawName」');
+    } catch (e) {
+      _toast('导出失败：$e');
+    }
+  }
+
   /// 从文件内容解析预设：兼容简星自身导出格式（JSON 数组，含 prompts 字段）
   /// 与小手机格式（blocks）。按 id 去重，已存在的跳过。
   List<PresetItem> _parseImport(String content) {
@@ -565,6 +585,13 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
                 ),
               ),
               const SizedBox(width: 4),
+              IosIconButton(
+                icon: Lucide.Download,
+                size: 14,
+                color: cs.onSurfaceVariant,
+                tooltip: '导出这个预设',
+                onTap: () => _exportOne(i),
+              ),
               IosIconButton(
                 icon: Lucide.Trash2,
                 size: 14,
