@@ -19,6 +19,10 @@ jobs:
           flutter-version: '3.47.6'
           channel: stable
           cache: true
+      - name: Resolve packages
+        run: |
+          flutter pub get --enforce-lockfile
+          (cd dependencies/markstream && flutter pub get --enforce-lockfile) || true
       - name: Format changed files
         run: |
           dart format \
@@ -33,5 +37,5 @@ jobs:
           git config user.email dev@local
           git config user.name fmt-bot
           git add -A
-          git diff --cached --quiet && echo "no change" || git commit -m "chore: dart format (auto)"
+          git diff --cached --quiet && echo "no change" || git commit -m "chore: dart format (auto, with pub get)"
           git push origin HEAD:fix/memory-1.28
