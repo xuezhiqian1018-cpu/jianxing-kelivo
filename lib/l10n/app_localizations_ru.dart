@@ -18133,9 +18133,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get worldBookOrder => 'Настроить порядок внедрения';
 
   @override
-  String get worldBookGroupOrder => 'Изменить порядок групп';
-
-  @override
   String worldBookGroupSelectedBooks(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
