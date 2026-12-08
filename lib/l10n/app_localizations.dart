@@ -31140,6 +31140,12 @@ abstract class AppLocalizations {
   /// **'Arrange injection order'**
   String get worldBookOrder;
 
+  /// Menu action and page title in World Book settings for dragging user-created groups into their preferred display order.
+  ///
+  /// In en, this message translates to:
+  /// **'Reorder groups'**
+  String get worldBookGroupOrder;
+
   /// Title in World Book settings while selecting books to move. count is the number selected across all folders.
   ///
   /// In en, this message translates to:
