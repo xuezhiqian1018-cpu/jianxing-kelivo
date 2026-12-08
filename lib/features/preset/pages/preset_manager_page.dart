@@ -180,7 +180,9 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
       _toast('还没有预设可导出');
       return;
     }
-    final picked = <int>{for (var i = 0; i < _items.length; i++) i};
+    // 简星 v1.28.2：默认全不选。要全导就点「全选/全不选」一次全勾上，
+    // 要个别就只勾那几个，避免一进来就整库勾上、误点导出。
+    final picked = <int>{};
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) {
@@ -267,7 +269,14 @@ class _PresetManagerPageState extends State<PresetManagerPage> {
             ),
             actions: [
               TextButton(
-                onPressed: () => Navigator.pop(ctx, picked.isNotEmpty),
+                onPressed: () {
+                  // 一个都没勾就提示，不关弹窗，避免点了没反应。
+                  if (picked.isEmpty) {
+                    _toast('请先勾选要导出的预设');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
                 child: const Text('导出'),
               ),
             ],
