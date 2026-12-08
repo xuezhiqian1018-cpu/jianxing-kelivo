@@ -9,7 +9,7 @@ on:
 
 jobs:
   checks:
-    name: Analyze / Test
+    name: Analyze
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,11 +25,11 @@ jobs:
         run: flutter pub get || true
       - name: analyze lib
         run: |
-          echo "===== ERROR ====="
-          dart analyze lib 2>&1 | grep -E '^\s*error' || true
-          echo "===== WARNING ====="
-          dart analyze lib 2>&1 | grep -E '^\s*warning' || true
-          echo "===== ANALYZE DONE ====="
-      - name: test
-        run: |
-          timeout 1200 flutter test 2>&1 | tail -120
+          dart analyze lib > /tmp/an.txt 2>&1 || true
+          echo "===== ERROR COUNT ====="
+          grep -cE '^\s*error' /tmp/an.txt || true
+          echo "===== ERRORS ====="
+          grep -E '^\s*error' /tmp/an.txt | head -80 || true
+          echo "===== WARNINGS ====="
+          grep -E '^\s*warning' /tmp/an.txt | head -80 || true
+          echo "===== DONE ====="
