@@ -2343,6 +2343,39 @@ class ChatDatabaseRepository {
     }, resultCount: (conversation) => conversation == null ? 0 : 1);
   }
 
+  /// 简星 v1.28：折叠后的消息条数（同一条消息的多个版本只算 1）。
+  /// 窗口记忆的 6 轮节奏用它，重roll/编辑不再虚增轮数。
+  Future<int> getTimelineGroupCount(String conversationId) async {
+    await _timelineIndex.ensureConversation(conversationId);
+    return _observer.measure(
+      ChatDatabaseOperation.queryMessageCount,
+      () async {
+        final row = await _db
+            .customSelect(
+              'SELECT group_count FROM timeline_state WHERE conversation_id = ?',
+              variables: [Variable<String>(conversationId)],
+            )
+            .getSingleOrNull();
+        return row?.read<int>('group_count') ?? 0;
+      },
+      resultCount: (count) => count,
+    );
+  }
+
+  /// 简星 v1.28：查一条消息的消息组与版本号，供窗口记忆判断是否被重roll/编辑。
+  Future<({String groupId, int version})?> getMessageVersionInfo(
+    String messageId,
+  ) async {
+    final row = await _db
+        .customSelect(
+          'SELECT COALESCE(group_id, id) AS gid, version FROM message_rows WHERE id = ?',
+          variables: [Variable<String>(messageId)],
+        )
+        .getSingleOrNull();
+    if (row == null) return null;
+    return (groupId: row.read<String>('gid'), version: row.read<int>('version'));
+  }
+
   Future<int> getMessageCount(String conversationId) async {
     return _observer.measure(ChatDatabaseOperation.queryMessageCount, () async {
       await _timelineIndex.ensureConversation(conversationId);

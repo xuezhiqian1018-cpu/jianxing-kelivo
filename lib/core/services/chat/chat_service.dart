@@ -699,6 +699,27 @@ class ChatService extends ChangeNotifier {
   /// Temporary/draft conversations use in-memory message length and do not hit
   /// DB. Persisted unknowns query only [_repo.getMessageCount] for that id;
   /// never [ChatDatabaseRepository.getMessageCountsByConversation].
+  /// 简星 v1.28：窗口记忆的「轮」改用折叠后的消息条数——同一条消息的多个版本只算 1。
+  /// 旧计数是版本行数之和，重roll/编辑都会凭空多算轮数，提前触发记忆刷新。
+  Future<int> resolveTimelineGroupCount(String conversationId) async {
+    if (_temporaryConversationIds.contains(conversationId) ||
+        _draftConversations.containsKey(conversationId)) {
+      return _messagesCache[conversationId]?.length ?? 0;
+    }
+    final revision = _contextRevisions[conversationId] ?? 0;
+    final count = await _repo.getTimelineGroupCount(conversationId);
+    if ((_contextRevisions[conversationId] ?? 0) != revision) {
+      return resolveTimelineGroupCount(conversationId);
+    }
+    return count;
+  }
+
+  /// 简星 v1.28：查一条消息所属的消息组与版本号，用来判断窗口记忆的来源消息
+  /// 是否已被重roll/编辑掉。返回 null 表示消息已经不存在。
+  Future<({String groupId, int version})?> getMessageVersionInfo(
+    String messageId,
+  ) => _repo.getMessageVersionInfo(messageId);
+
   Future<int> resolveMessageCount(String conversationId) async {
     if (_temporaryConversationIds.contains(conversationId) ||
         _draftConversations.containsKey(conversationId)) {

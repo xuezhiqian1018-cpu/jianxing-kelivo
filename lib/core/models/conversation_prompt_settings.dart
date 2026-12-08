@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'assistant.dart';
 
 /// Prompt overrides owned by a conversation, persisted in its Drift extras.
@@ -57,6 +59,12 @@ class ConversationPromptSettings {
   /// 简星 v1.15：草稿对应的那条 assistant 消息 id，用来确认它是否仍在选中版本里
   /// （没被重roll）。落库正文会剥掉 JXMEM，所以靠消息 id 确认、档案全文存草稿。
   static const windowMemoryDraftMsgKey = 'jianxing.windowMemoryDraftMsg';
+  /// 简星 v1.28：改回即时写入后，写入前的旧档案备份。若来源消息被重roll/编辑，
+  /// 就按这份快照把窗口记忆退回上一版，避免脏档案留下。
+  static const windowMemoryBackupSummaryKey =
+      'jianxing.windowMemoryBackupSummary';
+  static const windowMemoryBackupCountKey = 'jianxing.windowMemoryBackupCount';
+  static const windowMemoryBackupMsgKey = 'jianxing.windowMemoryBackupMsg';
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
@@ -420,9 +428,130 @@ class ConversationPromptSettings {
     return text;
   }
 
+  /// 简星 v1.28：模型偶尔把窗口记忆吐成 JSON 补丁
+  /// （{"version":1,"updates":[{"op":"replace","path":"/characters/xxx/Summary",...}]}）。
+  /// 这种块不符合两段式档案判据，旧逻辑既不提取也不隐藏，整段留在气泡里。
+  /// 这里只做一件事：**消息开头或结尾**的「标记 + 合法 JSON + 记忆字段」整段藏掉；
+  /// 正文中段一律不碰、也不写记忆。判据是 JSON 真能解析且含记忆字段，不靠"看着像"。
+  static const _jsonMemoryKeys = <String>[
+    'updates',
+    'version',
+    'characters',
+    'relationships',
+  ];
+
+  static bool _looksLikeJsonMemoryPayload(String payload) {
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) {
+        for (final key in _jsonMemoryKeys) {
+          if (decoded.containsKey(key)) return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 从 [from] 起最多看 120 字，找 JSON 对象的起始 `{`。
+  /// 允许标记与 JSON 之间有一句很短的引导语（如"以下是档案："）。
+  static int _findJsonObjectStart(String text, int from) {
+    final limit = from + 120 < text.length ? from + 120 : text.length;
+    final window = text.substring(from, limit);
+    if (window.contains('```')) return -1;
+    final at = window.indexOf('{');
+    if (at < 0) return -1;
+    return from + at;
+  }
+
+  /// 从 [start] 的 `{` 起做括号配对（跳过字符串与转义），返回闭合 `}` 的位置。
+  static int _jsonObjectEnd(String text, int start) {
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = start; i < text.length; i++) {
+      final ch = text.codeUnitAt(i);
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == 0x5C) {
+          escaped = true;
+        } else if (ch == 0x22) {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == 0x22) {
+        inString = true;
+      } else if (ch == 0x7B) {
+        depth++;
+      } else if (ch == 0x7D) {
+        depth--;
+        if (depth == 0) return i;
+        if (depth < 0) return -1;
+      }
+    }
+    return -1;
+  }
+
+  static String _stripOneJsonMemoryBlock(String text) {
+    var searchFrom = 0;
+    while (true) {
+      final at = text.indexOf(windowMemoryBegin, searchFrom);
+      if (at < 0) return text;
+      final afterMark = at + windowMemoryBegin.length;
+      final brace = _findJsonObjectStart(text, afterMark);
+      if (brace < 0) {
+        searchFrom = afterMark;
+        continue;
+      }
+      final end = _jsonObjectEnd(text, brace);
+      if (end < 0) {
+        searchFrom = afterMark;
+        continue;
+      }
+      final payload = text.substring(brace, end + 1);
+      if (!_looksLikeJsonMemoryPayload(payload)) {
+        searchFrom = afterMark;
+        continue;
+      }
+      final head = text.substring(0, at).trim().isEmpty;
+      final tailStart = end + 1;
+      // JSON 后面若紧跟闭合标记（写对的 <</JXMEM>>，或写错的 <<JXMEM>>），一起吞掉。
+      final restAfter = text.substring(tailStart);
+      final trimmed = restAfter.trimLeft();
+      var consumed = restAfter.length - trimmed.length;
+      for (final mark in <String>[windowMemoryEnd, windowMemoryBegin]) {
+        if (trimmed.startsWith(mark)) {
+          consumed += mark.length;
+          break;
+        }
+      }
+      final isTail = text.substring(tailStart + consumed).trim().isEmpty;
+      // 既不在开头也不在结尾 → 当成正文里的普通提及，原样保留。
+      if (!head && !isTail) {
+        searchFrom = afterMark;
+        continue;
+      }
+      return text.substring(0, at) + text.substring(tailStart + consumed);
+    }
+  }
+
+  static String _stripJsonMemoryBlocks(String text) {
+    var result = text;
+    for (var i = 0; i < 4; i++) {
+      final next = _stripOneJsonMemoryBlock(result);
+      if (next == result) return next;
+      result = next;
+    }
+    return result;
+  }
+
   /// 简星 v1.5.2：一次性剥掉设定整理 + 窗口记忆两种隐藏标记。
   static String stripHiddenBlocks(String text) {
-    var out = _stripBetween(text, settingRewriteBegin, settingRewriteEnd);
+    var out = _stripJsonMemoryBlocks(text);
+    out = _stripBetween(out, settingRewriteBegin, settingRewriteEnd);
     out = _stripBetween(out, windowMemoryBegin, windowMemoryEnd);
     return out;
   }

@@ -1230,7 +1230,9 @@ class MessageGenerationService {
     required String providerKey,
   }) async {
     // 简星：第一条消息（开场设定）整段原样发，不抠括号；之后才走括号解析。
-    final msgCountBefore = await chatService.resolveMessageCount(conversationId);
+    final msgCountBefore = await chatService.resolveTimelineGroupCount(
+      conversationId,
+    );
     final isFirstMessage = msgCountBefore <= 0;
     final bracketParsed = BracketInstructionParser.parse(
       input.text.trim(),
@@ -1269,11 +1271,8 @@ class MessageGenerationService {
         final lastMemCount = lastMemRaw is int
             ? lastMemRaw
             : (lastMemRaw is String ? int.tryParse(lastMemRaw) ?? 0 : 0);
-        // v1.14：若上一轮已有待确认的档案草稿，本轮只负责写入草稿，
-        // 不再重复下发「更新档案」任务，避免草稿永远被覆盖、档案写不进去。
-        final hasPendingDraft =
-            extras[ConversationPromptSettings.windowMemoryDraftKey] != null;
-        if (msgCountBefore - lastMemCount >= 6 && !hasPendingDraft) {
+        // v1.28：改回即时写入，不再有「草稿等下一轮」这一步，满6轮直接触发。
+        if (msgCountBefore - lastMemCount >= 6) {
           next[ConversationPromptSettings.windowMemoryPendingKey] = true;
         }
         // 简星：括号指令分成两份。
