@@ -9,8 +9,10 @@ class ConversationPromptSettings {
   static const instructionIdsKey = 'prompt.instructionIds';
   static const worldBookIdsKey = 'prompt.worldBookIds';
   static const userSettingKey = 'prompt.userSetting';
+
   /// 简星：历次括号指令的累积（只为让模型看到提过什么），仅供参考。
   static const bracketInstructionKey = 'prompt.bracketInstruction';
+
   /// 简星：本轮实际生效的括号指令。只认本轮写的，本轮没写就清空、不沿用。
   static const activeInstructionKey = 'prompt.activeInstruction';
   // 简星 v8：对话设置里的模型参数与背景，null = 跟随助手/全局，非 null = 本窗口覆盖
@@ -21,68 +23,90 @@ class ConversationPromptSettings {
   static const contextMessageSizeKey = 'prompt.contextMessageSize';
   static const backgroundImageKey = 'prompt.backgroundImage';
   static const backgroundOpacityKey = 'prompt.backgroundOpacity';
+
   /// 简星 v9：酒馆预设的 Top K / 三种惩罚，JSON 字符串，走请求体透传。
   static const samplerBodyKey = 'prompt.samplerBody';
+
   /// 简星：小手机预设里 user/assistant 角色的板块，JSON 数组字符串。
   /// 应用预设时单独存这里，注入时按角色插到历史消息之前。
   static const rolePreambleKey = 'prompt.rolePreamble';
+
   /// 简星 v1.22：预设里「对话末尾」位置的板块，JSON 数组字符串。
   /// 注入时作为独立消息压到聊天历史之后（近因效应最高）。
   static const presetPostHistoryKey = 'prompt.presetPostHistory';
+
   /// 简星：当前窗口应用的预设名称，只用于加号菜单「预设」行右侧显示。
   static const presetNameKey = 'prompt.presetName';
+
   /// 简星：预设的 system 正文，独立于「指令」框。应用预设不再占用指令框。
   static const presetSystemKey = 'prompt.presetSystem';
+
   /// 简星：当前窗口所用预设的完整快照，供「编辑本窗口预设」时载入副本。
   static const presetJsonKey = 'prompt.presetJson';
+
   /// 简星：本窗口是否应用了预设，驱动预设面板的勾选状态。
   static const presetAppliedKey = 'prompt.presetApplied';
+
   /// 简星：本窗口是否启用系统提示（指令/预设）。已改为默认开启、界面不再显示，
   /// 指令与预设恒生效。保留 key 仅为兼容旧数据，不影响行为。
   static const systemPromptEnabledKey = 'prompt.systemPromptEnabled';
+
   /// 简星 v1.5.1：本轮有新【】设定时写入的一次性隐藏标志，触发模型"整理重写设定"。
   /// 界面不可见、不进设置页、生成完成后清除。
   static const settingRewritePendingKey = 'prompt.settingRewritePending';
+
   /// 简星 v1.6.0：本轮新写的【】设定原文，作为"本轮必须遵守的指令"注入，用完即清。
   static const activeSettingKey = 'prompt.activeSetting';
+
   /// 模型把整理后的完整设定档案包在这对隐藏标记里返回，界面显示层会整段吞掉。
   /// 用类 XML 标记，模型输出准确率最高；正文几乎不可能误触发。
   static const settingRewriteBegin = '<<JXCFG>>';
   static const settingRewriteEnd = '<</JXCFG>>';
+
   /// 简星 v1.5.2：窗口记忆上次刷新时的消息数水位，用于每6轮捎带刷新。
   static const windowMemoryLastCountKey = 'jianxing.windowMemoryLastCount';
+
   /// 简星 v1.5.2：本轮需要捎带「窗口记忆概要」的一次性标志。
   static const windowMemoryPendingKey = 'jianxing.windowMemoryPending';
+
   /// 简星 v1.14：满6轮那轮模型吐的 JXMEM 档案先暂存到这里，不立刻写进窗口记忆。
   /// 等下一轮用户继续聊（上一轮被保留）才写入；若上一轮被重roll掉则作废。
   static const windowMemoryDraftKey = 'jianxing.windowMemoryDraft';
+
   /// 简星 v1.15：草稿对应的那条 assistant 消息 id，用来确认它是否仍在选中版本里
   /// （没被重roll）。落库正文会剥掉 JXMEM，所以靠消息 id 确认、档案全文存草稿。
   static const windowMemoryDraftMsgKey = 'jianxing.windowMemoryDraftMsg';
+
   /// 简星 v1.28：改回即时写入后，写入前的旧档案备份。若来源消息被重roll/编辑，
   /// 就按这份快照把窗口记忆退回上一版，避免脏档案留下。
   static const windowMemoryBackupSummaryKey =
       'jianxing.windowMemoryBackupSummary';
   static const windowMemoryBackupCountKey = 'jianxing.windowMemoryBackupCount';
   static const windowMemoryBackupMsgKey = 'jianxing.windowMemoryBackupMsg';
+
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
+
   /// 简星 v1.9.0：原版自动摘要（喂「过往对话回忆」）独立存的字段，
   /// 与窗口记忆 conversation.summary 彻底分开，避免整段正文盖掉人物档案。
   static const recallSummaryExtrasKey = 'jianxing.recallSummary';
+
   /// 简星 v1.9.0：自动摘要自己的消息水位，不再共用窗口记忆的水位。
   static const recallLastCountExtrasKey = 'jianxing.recallLastCount';
 
   final String systemPrompt;
+
   /// 预设的 system 正文，独立于用户自己填的「指令」。
   final String presetSystem;
+
   /// 本窗口是否启用系统提示（指令/预设），默认开启、恒生效。
   final bool systemPromptEnabled;
   final List<String> instructionIds;
   final List<String> worldBookIds;
   final String userSetting;
   final String bracketInstruction;
+
   /// 本轮实际生效的括号指令（本轮没写则为空，不沿用上一轮）。
   final String activeInstruction;
   // null 表示不覆盖，使用助手/全局值
@@ -153,16 +177,24 @@ class ConversationPromptSettings {
       instructionIds: ids(instructionIdsKey),
       worldBookIds: ids(worldBookIdsKey),
       userSetting: _adaptUserSetting(
-        extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
+        extras[userSettingKey] is String
+            ? extras[userSettingKey] as String
+            : '',
       ),
-      bracketInstruction: extras[bracketInstructionKey] is String ? extras[bracketInstructionKey] as String : '',
-      activeInstruction: extras[activeInstructionKey] is String ? extras[activeInstructionKey] as String : '',
+      bracketInstruction: extras[bracketInstructionKey] is String
+          ? extras[bracketInstructionKey] as String
+          : '',
+      activeInstruction: extras[activeInstructionKey] is String
+          ? extras[activeInstructionKey] as String
+          : '',
       temperature: dbl(temperatureKey),
       topP: dbl(topPKey),
       maxTokens: integer(maxTokensKey),
       streamOutput: boolean(streamOutputKey),
       contextMessageSize: integer(contextMessageSizeKey),
-      backgroundImage: extras[backgroundImageKey] is String && (extras[backgroundImageKey] as String).isNotEmpty
+      backgroundImage:
+          extras[backgroundImageKey] is String &&
+              (extras[backgroundImageKey] as String).isNotEmpty
           ? extras[backgroundImageKey] as String
           : null,
       backgroundOpacity: dbl(backgroundOpacityKey),
@@ -185,10 +217,25 @@ class ConversationPromptSettings {
   Map<String, dynamic> applyTo(Map<String, dynamic> extras) {
     final next = Map<String, dynamic>.from(extras);
     for (final key in [
-      systemPromptKey, systemPromptEnabledKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
-      bracketInstructionKey, activeInstructionKey, temperatureKey, topPKey, maxTokensKey,
-      streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
-      presetSystemKey, presetJsonKey, presetAppliedKey, presetNameKey, samplerBodyKey,
+      systemPromptKey,
+      systemPromptEnabledKey,
+      instructionIdsKey,
+      worldBookIdsKey,
+      userSettingKey,
+      bracketInstructionKey,
+      activeInstructionKey,
+      temperatureKey,
+      topPKey,
+      maxTokensKey,
+      streamOutputKey,
+      contextMessageSizeKey,
+      backgroundImageKey,
+      backgroundOpacityKey,
+      presetSystemKey,
+      presetJsonKey,
+      presetAppliedKey,
+      presetNameKey,
+      samplerBodyKey,
       presetPostHistoryKey,
     ]) {
       next.remove(key);
@@ -202,15 +249,19 @@ class ConversationPromptSettings {
       next[worldBookIdsKey] = List<String>.from(worldBookIds);
     }
     if (userSetting.isNotEmpty) next[userSettingKey] = userSetting;
-    if (bracketInstruction.isNotEmpty) next[bracketInstructionKey] = bracketInstruction;
-    if (activeInstruction.isNotEmpty) next[activeInstructionKey] = activeInstruction;
+    if (bracketInstruction.isNotEmpty)
+      next[bracketInstructionKey] = bracketInstruction;
+    if (activeInstruction.isNotEmpty)
+      next[activeInstructionKey] = activeInstruction;
     if (temperature != null) next[temperatureKey] = temperature;
     if (topP != null) next[topPKey] = topP;
     if (maxTokens != null) next[maxTokensKey] = maxTokens;
     if (streamOutput != null) next[streamOutputKey] = streamOutput;
-    if (contextMessageSize != null) next[contextMessageSizeKey] = contextMessageSize;
+    if (contextMessageSize != null)
+      next[contextMessageSizeKey] = contextMessageSize;
     if (backgroundImage != null) next[backgroundImageKey] = backgroundImage;
-    if (backgroundOpacity != null) next[backgroundOpacityKey] = backgroundOpacity;
+    if (backgroundOpacity != null)
+      next[backgroundOpacityKey] = backgroundOpacity;
     return next;
   }
 
@@ -221,16 +272,19 @@ class ConversationPromptSettings {
     if (raw.trim().isEmpty) return raw;
     final lineRe = RegExp(r'^我的?(.{1,12}?)(?:是|为)(.+)$');
     final hasColon = RegExp(r'[：:]');
-    return raw.split('\n').map((line) {
-      final t = line.trim();
-      if (t.isEmpty || t.contains(hasColon)) return line;
-      final m = lineRe.firstMatch(t);
-      if (m == null) return line;
-      final field = m.group(1)!.trim();
-      final value = m.group(2)!.trim();
-      if (field.isEmpty || value.isEmpty) return line;
-      return '$field：$value';
-    }).join('\n');
+    return raw
+        .split('\n')
+        .map((line) {
+          final t = line.trim();
+          if (t.isEmpty || t.contains(hasColon)) return line;
+          final m = lineRe.firstMatch(t);
+          if (m == null) return line;
+          final field = m.group(1)!.trim();
+          final value = m.group(2)!.trim();
+          if (field.isEmpty || value.isEmpty) return line;
+          return '$field：$value';
+        })
+        .join('\n');
   }
 
   /// 从原始正文里提取被一对隐藏标记包住的内容。缺失/未闭合/空都返回 null。
@@ -261,11 +315,7 @@ class ConversationPromptSettings {
   /// 简星 v1.17.7：从 startsWith 收紧判断改为 contains——模型常在标记与标题
   /// 之间多写一句"好的，这是档案："，只认开头会让整份档案漏进正文，
   /// 违反"窗口记忆绝不能出现在正文"的硬要求。
-  static const _archiveHeads = <String>[
-    '【人物与关系】',
-    '【关键事实】',
-    '【待整理素材】',
-  ];
+  static const _archiveHeads = <String>['【人物与关系】', '【关键事实】', '【待整理素材】'];
 
   static bool _looksLikeArchiveBody(String rest) {
     for (final head in _archiveHeads) {
@@ -287,11 +337,7 @@ class ConversationPromptSettings {
   /// 并且要求标题出现在下一个 <<JXMEM>> 之前——双保险。
   /// 只对 JXMEM 生效：JXCFG 设定块允许很长，保持原行为不误伤。
   static const _archiveProximity = 300;
-  static bool _plausibleHiddenBegin(
-    String text,
-    int position,
-    String begin,
-  ) {
+  static bool _plausibleHiddenBegin(String text, int position, String begin) {
     if (begin != windowMemoryBegin) return true;
     final after = position + begin.length;
     final limit = after + _archiveProximity < text.length
@@ -415,7 +461,9 @@ class ConversationPromptSettings {
       final rest = text.substring(bodyStart);
       final isArchive =
           begin == windowMemoryBegin && _looksLikeArchiveBody(rest);
-      return isArchive ? text.substring(0, start) : text.substring(0, start) + rest;
+      return isArchive
+          ? text.substring(0, start)
+          : text.substring(0, start) + rest;
     }
     // 流式闪烁保护：标记刚吐完、档案小标题还没到时（此时 _findHiddenBegin
     // 因「不像档案」返回 -1），藏掉末尾完整的或半个标记，等标题到了再一起剥。
@@ -581,8 +629,7 @@ class ConversationPromptSettings {
     final m = tail.firstMatch(s);
     if (m != null && m.start > 0) {
       final candidate = s.substring(0, m.start).trim();
-      if (candidate.length >= 2 &&
-          !RegExp(r'[是为]$').hasMatch(candidate)) {
+      if (candidate.length >= 2 && !RegExp(r'[是为]$').hasMatch(candidate)) {
         // 剥掉辱骂词后，去掉句尾悬空的语气「的」（如「性格是xx的你个傻逼」→「性格是xx」）。
         s = candidate.replaceFirst(RegExp(r'的$'), '').trim();
         if (s.isEmpty) s = candidate;
@@ -596,9 +643,12 @@ class ConversationPromptSettings {
   /// 保留全部设定原意，不新增、不删减、不合并语义；已带冒号的整段设定原样保留。
   static String normalizeUserSettingLocal(String raw) {
     if (raw.trim().isEmpty) return raw;
-    final adapted = raw.split('\n').map((line) {
-      return _adaptUserSetting(cleanEmotionalSetting(line));
-    }).join('\n');
+    final adapted = raw
+        .split('\n')
+        .map((line) {
+          return _adaptUserSetting(cleanEmotionalSetting(line));
+        })
+        .join('\n');
     final seen = <String>{};
     final kept = <String>[];
     for (final line in adapted.split('\n')) {
@@ -662,7 +712,6 @@ class ConversationPromptSettings {
   }
 }
 
-
 /// 简星 v8：当前会话的会话级背景覆盖，由 HomePage 在构建时写入，背景层读取。
 class ConversationBackgroundOverride {
   static String? imagePath;
@@ -671,6 +720,7 @@ class ConversationBackgroundOverride {
     imagePath = path;
     opacity = op;
   }
+
   static void clear() {
     imagePath = null;
     opacity = null;
