@@ -55,6 +55,27 @@ final _legacyThinkOpenTagRe = RegExp(
   caseSensitive: false,
 );
 
+/// 简星 v1.28.0：正文包装标签。
+///
+/// 模型（尤其在预设要求「抗截断／用标签包住正文」时）习惯把正文包进
+/// `<content>…</content>`，或只吐一个收尾的 `</content>`。这些标签对读者
+/// 没有任何意义，露在正文里就是用户看到的一堆「奇怪东西」。
+/// 这里只隐藏标签本身，标签之间的正文一个字都不动；未闭合/单独的闭合标签
+/// 一样隐藏，避免残留在正文末尾。
+final _packagingTagRe = RegExp(
+  r'</?(?:content|response|final|output|answer)(?:\s[^<>]{0,60})?>',
+  caseSensitive: false,
+);
+
+/// 包装标签名候选，用于快速判断是否值得开扫。
+const _packagingTagNames = <String>[
+  'content',
+  'response',
+  'final',
+  'output',
+  'answer',
+];
+
 class ThinkingTagParser {
   /// Test hook: number of [parseLegacyInlineBlocks] executions.
   static int debugParseCount = 0;
@@ -156,11 +177,58 @@ class ThinkingTagParser {
       cursor = closeStart + closeTag.length;
     }
 
+    // 简星 v1.28.0：正文包装标签（<content> / </content> 等）只隐藏标签本身。
+    // 必须在思考块算完之后再加，且排除落在思考块内部的标签，
+    // 保证 hiddenRanges 依旧按起点有序、互不重叠。
+    final packagingRanges = _packagingTagRanges(input, hiddenRanges, protectedRanges);
+    final mergedRanges = packagingRanges.isEmpty
+        ? hiddenRanges
+        : (<ThinkingTagHiddenRange>[...hiddenRanges, ...packagingRanges]
+            ..sort((a, b) => a.start.compareTo(b.start)));
+
     return ThinkingTagParseRanges(
-      visibleContent: visible.toString(),
+      // 有包装标签时按合并后的区间重算可见正文（等价于原缓冲再抠掉标签）。
+      visibleContent: packagingRanges.isEmpty
+          ? visible.toString()
+          : visibleSlice(
+              input,
+              start: 0,
+              end: input.length,
+              hiddenRanges: mergedRanges,
+            ),
       thinkingTexts: List.unmodifiable(thinkingTexts),
-      hiddenRanges: List.unmodifiable(hiddenRanges),
+      hiddenRanges: List.unmodifiable(mergedRanges),
     );
+  }
+
+  /// 找出正文里的包装标签（仅标签本身，不含标签之间的内容）。
+  static List<ThinkingTagHiddenRange> _packagingTagRanges(
+    String input,
+    List<ThinkingTagHiddenRange> thinkRanges,
+    List<SourceSpan> protectedRanges,
+  ) {
+    if (!input.contains('<')) return const [];
+    final lower = input.toLowerCase();
+    if (!_packagingTagNames.any(lower.contains)) return const [];
+    final out = <ThinkingTagHiddenRange>[];
+    for (final m in _packagingTagRe.allMatches(input)) {
+      // 落在思考块内部的标签交给思考块一起隐藏，不重复登记。
+      if (thinkRanges.any((r) => r.start <= m.start && m.start < r.end)) {
+        continue;
+      }
+      if (protectedRanges.any((s) => s.start <= m.start && m.start < s.end)) {
+        continue;
+      }
+      out.add(
+        ThinkingTagHiddenRange(
+          start: m.start,
+          end: m.end,
+          bodyStart: m.end,
+          bodyEnd: m.end,
+        ),
+      );
+    }
+    return out;
   }
 
   /// Walk text spans without moving intervening tools or attachments.
