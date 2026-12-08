@@ -439,8 +439,9 @@ class ChatDatabaseRepository {
           ),
         );
         try {
-          await Migrator(schemaDatabase)
-              .create(schemaDatabase.idxTimelineGenerationTarget);
+          await Migrator(
+            schemaDatabase,
+          ).create(schemaDatabase.idxTimelineGenerationTarget);
           await GenUiDerivedSchema.rebuild(schemaDatabase);
         } finally {
           await schemaDatabase.close();
@@ -2287,8 +2288,9 @@ class ChatDatabaseRepository {
               'truncate': conversation.truncateIndex,
               'summary': conversation.summary,
               'contextOperations': operations.map((op) => op.toJson()).toList(),
-              'imageContext': (await readImageContextSettings(conversationId))
-                  .toJson(),
+              'imageContext': (await readImageContextSettings(
+                conversationId,
+              )).toJson(),
               'extras': conversation.extras,
               'model': [
                 conversation.chatModelProvider,
@@ -4638,8 +4640,9 @@ ORDER BY m.message_order DESC LIMIT 20
   }
 
   Future<int> getAttachmentRetentionDays() async => AttachmentRetention.days(
-    await BusinessRepository(_db)
-        .getPreference(AttachmentRetention.preferenceKey),
+    await BusinessRepository(
+      _db,
+    ).getPreference(AttachmentRetention.preferenceKey),
   );
 
   /// Shift queued deadlines by the policy change, preserving time already spent
@@ -5034,8 +5037,9 @@ ORDER BY m.message_order DESC LIMIT 20
   }
 
   bool _requiresCjkFallback(String token) {
-    return RegExp(r'[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]')
-        .hasMatch(token);
+    return RegExp(
+      r'[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]',
+    ).hasMatch(token);
   }
 
   Future<void> _ensureMessageSearchFts() async {
@@ -7424,8 +7428,9 @@ ORDER BY m.message_order DESC LIMIT 20
         [entry.value, targetId, targetGroupId, entry.key],
       );
       final quoteExtras = sourceMessage.read<String>('extras_json');
-      if (QuoteRef.decodeList(_decodeExtrasJson(quoteExtras)['quotes'])
-          .isNotEmpty) {
+      if (QuoteRef.decodeList(
+        _decodeExtrasJson(quoteExtras)['quotes'],
+      ).isNotEmpty) {
         importedQuoteExtras[entry.value] = quoteExtras;
       }
       await _db.customStatement(

@@ -1673,10 +1673,12 @@ class ChatActions {
   }) async {
     // Avoid using BuildContext across async gaps (this class holds a BuildContext).
     final settings = contextProvider.read<SettingsProvider>();
-    final beforeFixedStartMessage = AppLocalizations.of(contextProvider)!
-        .contextBeforeFixedStart;
-    final atFixedStartMessage = AppLocalizations.of(contextProvider)!
-        .contextRegenerateFixedStart;
+    final beforeFixedStartMessage = AppLocalizations.of(
+      contextProvider,
+    )!.contextBeforeFixedStart;
+    final atFixedStartMessage = AppLocalizations.of(
+      contextProvider,
+    )!.contextRegenerateFixedStart;
     final truncateFuture =
         !preserveFollowingMessages && settings.regenerateDeleteTrailingMessages;
     final assistantProvider = contextProvider.read<AssistantProvider>();

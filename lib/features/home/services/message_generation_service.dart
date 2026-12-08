@@ -67,10 +67,8 @@ import '../utils/model_display_helper.dart';
 
 /// Callback types for UI updates from MessageGenerationService
 typedef OnMessagesChanged = void Function();
-typedef OnConversationLoadingChanged = void Function(
-  String conversationId,
-  bool loading,
-);
+typedef OnConversationLoadingChanged =
+    void Function(String conversationId, bool loading);
 typedef OnScrollToBottom = void Function();
 typedef OnShowError = void Function(String message);
 typedef OnShowWarning = void Function(String message);

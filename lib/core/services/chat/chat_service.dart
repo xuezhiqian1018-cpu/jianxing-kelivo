@@ -109,9 +109,8 @@ final class LoadedTimelinePage {
 }
 
 typedef AssetContentHash = Future<String> Function(File file);
-typedef GenUiSnapshotReader = Iterable<UiSurfaceSnapshot> Function(
-  List<ChatMessage> messages,
-);
+typedef GenUiSnapshotReader =
+    Iterable<UiSurfaceSnapshot> Function(List<ChatMessage> messages);
 
 class ChatService extends ChangeNotifier {
   ChatService({
@@ -747,8 +746,9 @@ class ChatService extends ChangeNotifier {
     final cached = _messageOrderIds[conversationId];
     if (cached != null) return cached;
     final revision = _contextRevisions[conversationId] ?? 0;
-    final ids = (await _repo.getMessageIds(conversationId))
-        .toList(growable: true);
+    final ids = (await _repo.getMessageIds(
+      conversationId,
+    )).toList(growable: true);
     if ((_contextRevisions[conversationId] ?? 0) != revision) {
       return _loadMessageOrder(conversationId);
     }
@@ -4717,8 +4717,9 @@ class ChatService extends ChangeNotifier {
     );
     try {
       final sourceImageSettings = await Future.wait(
-        {for (final message in sourceMessages) message.conversationId}
-            .map(imageContextSettings),
+        {
+          for (final message in sourceMessages) message.conversationId,
+        }.map(imageContextSettings),
       );
       final uiCopies = await _captureGenUiCopies(sourceMessages);
       final persisted = Conversation(
@@ -4900,8 +4901,9 @@ class ChatService extends ChangeNotifier {
         }
       }
     }
-    final imageSettings = ImageContextSettings(excluded: sourceImageExclusions)
-        .remap(messageIdMap, retainedOrigins: retainedImageOrigins);
+    final imageSettings = ImageContextSettings(
+      excluded: sourceImageExclusions,
+    ).remap(messageIdMap, retainedOrigins: retainedImageOrigins);
     if (imageSettings.excluded.isNotEmpty) {
       await setImageContextSettings(targetConversationId, imageSettings);
     }
