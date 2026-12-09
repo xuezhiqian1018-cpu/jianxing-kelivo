@@ -206,6 +206,9 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        // 简星：更新安装，把下载好的 apk 交给系统安装器
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ApkInstallerChannel.CHANNEL)
+            .setMethodCallHandler(ApkInstallerChannel(this))
         // 简星：图标皮肤切换
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.icon_skin")
             .setMethodCallHandler { call, result ->
