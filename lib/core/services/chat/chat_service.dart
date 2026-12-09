@@ -711,7 +711,7 @@ class ChatService extends ChangeNotifier {
       return _messagesCache[conversationId]?.length ?? 0;
     }
     final revision = _contextRevisions[conversationId] ?? 0;
-    final count = await _repo.getTimelineGroupCount(conversationId);
+    final count = await _repo.getCollapsedMessageCount(conversationId);
     if ((_contextRevisions[conversationId] ?? 0) != revision) {
       return resolveTimelineGroupCount(conversationId);
     }

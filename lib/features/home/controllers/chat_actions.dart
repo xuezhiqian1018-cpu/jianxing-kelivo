@@ -3346,6 +3346,9 @@ class ChatActions {
     String? regeneratingMessageId,
   }) async {
     try {
+      // v1.28.1：临时会话没有落库，查不到消息行会被误判成「已删除」而清空记忆，
+      // 直接跳过。
+      if (chatService.isTemporaryConversation(conversationId)) return;
       final conv = chatService.getConversation(conversationId);
       if (conv == null) return;
       final backupId =
@@ -3371,6 +3374,18 @@ class ChatActions {
           conv.extras[ConversationPromptSettings.windowMemoryBackupSummaryKey];
       final prevCount =
           conv.extras[ConversationPromptSettings.windowMemoryBackupCountKey];
+      // v1.28.1：快照里的旧档案是空的就不回滚。宁可留着这一版，也不能因为
+      // 一次误判把整份记忆清空——这正是「记忆突然没了」的来源。
+      if (prevSummary is! String || prevSummary.trim().isEmpty) {
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          next.remove(ConversationPromptSettings.windowMemoryBackupSummaryKey);
+          next.remove(ConversationPromptSettings.windowMemoryBackupCountKey);
+          next.remove(ConversationPromptSettings.windowMemoryBackupMsgKey);
+          return next;
+        });
+        return;
+      }
       await chatService.updateConversationSummary(
         conversationId,
         prevSummary is String ? prevSummary : '',
@@ -3453,6 +3468,7 @@ class ChatActions {
       });
 
       if (hasWindowMemPending) {
+        var memoryWritten = false;
         final draft = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
@@ -3489,7 +3505,20 @@ class ChatActions {
               cleaned,
               count,
             );
+            memoryWritten = true;
           }
+        }
+        if (!memoryWritten) {
+          // v1.28.1：这轮没吐可用档案，把水位推到当前条数，等下一个 6 轮再来。
+          // 否则水位一直是旧的，每轮都会带记忆任务，白花 token。
+          final count = await chatService.resolveTimelineGroupCount(
+            conversationId,
+          );
+          await chatService.updateConversationExtras(conversationId, (extras) {
+            final next = Map<String, dynamic>.from(extras);
+            next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+            return next;
+          });
         }
       }
 

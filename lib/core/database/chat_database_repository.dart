@@ -2366,6 +2366,22 @@ class ChatDatabaseRepository {
     }, resultCount: (count) => count);
   }
 
+  /// 简星 v1.28.1：直接数「折叠后的消息条数」。
+  /// timeline_state.group_count 在老会话上可能没建好而返回 0，会让窗口记忆
+  /// 永远触发不了；这里直接按 group_id 去重数一遍，最稳。
+  Future<int> getCollapsedMessageCount(String conversationId) async {
+    return _observer.measure(ChatDatabaseOperation.queryMessageCount, () async {
+      final row = await _db
+          .customSelect(
+            'SELECT COUNT(DISTINCT COALESCE(group_id, id)) AS c '
+            'FROM message_rows WHERE conversation_id = ?',
+            variables: [Variable<String>(conversationId)],
+          )
+          .getSingleOrNull();
+      return row?.read<int>('c') ?? 0;
+    }, resultCount: (count) => count);
+  }
+
   /// 简星 v1.28：查一条消息的消息组与版本号，供窗口记忆判断是否被重roll/编辑。
   Future<({String groupId, int version})?> getMessageVersionInfo(
     String messageId,

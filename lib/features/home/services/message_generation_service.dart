@@ -1280,9 +1280,16 @@ class MessageGenerationService {
         // 距上次窗口记忆刷新已满6轮 → 捎带刷新（独立，不依赖是否写设定）。
         final lastMemRaw =
             extras[ConversationPromptSettings.windowMemoryLastCountKey];
-        final lastMemCount = lastMemRaw is int
+        var lastMemCount = lastMemRaw is int
             ? lastMemRaw
             : (lastMemRaw is String ? int.tryParse(lastMemRaw) ?? 0 : 0);
+        // v1.28.1：老会话的水位是按「版本行数」记的，比折叠条数大得多，
+        // 直接相减会得到负数，导致窗口记忆永远触发不了。发现水位比当前条数
+        // 还大，就判定是旧口径，清零重来（本轮立刻补一次）。
+        if (lastMemCount > msgCountBefore) {
+          lastMemCount = 0;
+          next[ConversationPromptSettings.windowMemoryLastCountKey] = 0;
+        }
         // v1.28：改回即时写入，不再有「草稿等下一轮」这一步，满6轮直接触发。
         if (msgCountBefore - lastMemCount >= 6) {
           next[ConversationPromptSettings.windowMemoryPendingKey] = true;

@@ -307,8 +307,93 @@ class ConversationPromptSettings {
       _extractBetween(raw, settingRewriteBegin, settingRewriteEnd);
 
   /// 简星 v1.5.2：提取"窗口记忆概要"。
-  static String? extractWindowMemory(String raw) =>
-      _extractBetween(raw, windowMemoryBegin, windowMemoryEnd);
+  /// v1.28.1：除了原来的两段式文本档案，也接受模型自创的 JSON 档案块
+  /// （`{"version":1,"updates":[...]}` 那种）。不接受的话，模型一吐 JSON
+  /// 这轮记忆就白写、水位还往前推，用户看到的就是"记忆不再更新"。
+  static String? extractWindowMemory(String raw) {
+    final strict = _extractBetween(raw, windowMemoryBegin, windowMemoryEnd);
+    if (strict != null) return strict;
+    return _extractJsonArchive(raw);
+  }
+
+  static const _archiveJsonKeys = <String>[
+    'updates',
+    'version',
+    'characters',
+    'relationships',
+    'entries',
+  ];
+
+  /// 找 `<<JXMEM>>` 后面紧跟的那个 JSON 对象（允许中间有一句引导语）。
+  /// 只跳过思考链里的字面提及；能不能用由 jsonDecode 说了算。
+  static String? _extractJsonArchive(String raw) {
+    var from = 0;
+    while (true) {
+      final at = _findRawBegin(raw, windowMemoryBegin, from);
+      if (at < 0) return null;
+      final bodyStart = at + windowMemoryBegin.length;
+      final limit = bodyStart + 200 < raw.length
+          ? bodyStart + 200
+          : raw.length;
+      final open = raw.indexOf('{', bodyStart);
+      if (open >= 0 && open < limit) {
+        final close = _matchBrace(raw, open);
+        if (close > open) {
+          final body = raw.substring(open, close + 1);
+          try {
+            final decoded = jsonDecode(body);
+            if (decoded is Map &&
+                decoded.keys.any(
+                  (k) => _archiveJsonKeys.contains(k.toString()),
+                )) {
+              return body;
+            }
+          } catch (_) {}
+        }
+      }
+      from = bodyStart;
+    }
+  }
+
+  static int _findRawBegin(String text, String begin, int from) {
+    var cursor = from;
+    while (true) {
+      final found = text.indexOf(begin, cursor);
+      if (found < 0) return -1;
+      if (!_insideThinkingAt(text, found, scanFrom: 0)) return found;
+      cursor = found + begin.length;
+    }
+  }
+
+  /// 从 `{` 开始做括号配对，跳过字符串里的花括号。
+  static int _matchBrace(String text, int open) {
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = open; i < text.length; i++) {
+      final c = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (c == r'\') {
+          escaped = true;
+        } else if (c == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (c == '"') {
+        inString = true;
+      } else if (c == '{') {
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) return i;
+        if (depth < 0) return -1;
+      }
+    }
+    return -1;
+  }
 
   /// 档案正文的固定小标题。只要标记后的内容里"出现"这些标题就认定为档案块，
   /// 才能把未闭合的整段藏掉；否则一律当剧情正文保留，绝不吞正文。
