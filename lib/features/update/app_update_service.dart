@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 简星更新清单：服务器上一个 json 就是全部依据，不走应用商店。
 class AppUpdateInfo {
@@ -48,6 +49,25 @@ class AppUpdateService {
   static const String manifestUrl = 'http://118.178.110.124:8891/jx_version';
   static const MethodChannel _installer = MethodChannel('jianxing.installer');
 
+  /// 用户点了「直接进入」的版本号，存在本地，这一版就不再提示。
+  static const String _skippedBuildKey = 'jx.update.skipped_build';
+
+  static Future<int> skippedBuild() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getInt(_skippedBuildKey) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static Future<void> skipBuild(int build) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_skippedBuildKey, build);
+    } catch (_) {}
+  }
+
   /// 启动时悄悄查一次。任何失败都当作「没有更新」，绝不能挡住进 App。
   static Future<AppUpdateInfo?> checkQuietly() async {
     if (!Platform.isAndroid) return null;
@@ -64,6 +84,8 @@ class AppUpdateService {
       final remoteBuild = (data['build'] as num?)?.toInt() ?? 0;
       final url = (data['url'] as String?)?.trim() ?? '';
       if (remoteBuild <= currentBuild || url.isEmpty) return null;
+      // 点过「直接进入」的版本不再弹，下一个版本照常提示。
+      if (remoteBuild <= await skippedBuild()) return null;
       return AppUpdateInfo(
         version: (data['version'] as String?)?.trim() ?? '',
         build: remoteBuild,
