@@ -222,6 +222,14 @@ class _UpdateScreenState extends State<_UpdateScreen>
     );
   }
 
+  /// 先不更新：取消下载、记下这个版本、直接进 App。
+  /// 下次发新版本（版本号更高）还会正常提示。
+  Future<void> _skipAndEnter() async {
+    _cancelled = true;
+    await AppUpdateService.skipBuild(widget.info.build);
+    widget.onSkip();
+  }
+
   Widget _indicator() {
     final showBar =
         _stage == _Stage.downloading || _stage == _Stage.installing;
@@ -245,7 +253,7 @@ class _UpdateScreenState extends State<_UpdateScreen>
         children: [
           _primaryButton('去授权', AppUpdateService.openInstallSettings),
           const SizedBox(height: 6),
-          _textButton('稍后', widget.onSkip),
+          _textButton('直接进入', _skipAndEnter),
         ],
       );
     }
@@ -254,17 +262,14 @@ class _UpdateScreenState extends State<_UpdateScreen>
         children: [
           _primaryButton('重试', _begin),
           const SizedBox(height: 6),
-          _textButton('稍后', widget.onSkip),
+          _textButton('直接进入', _skipAndEnter),
         ],
       );
     }
     if (_stage == _Stage.downloading) {
-      return _textButton('稍后', () {
-        _cancelled = true;
-        widget.onSkip();
-      });
+      return _textButton('直接进入', _skipAndEnter);
     }
-    return _textButton('稍后', widget.onSkip);
+    return _textButton('直接进入', _skipAndEnter);
   }
 
   Widget _primaryButton(String label, VoidCallback onTap) {
