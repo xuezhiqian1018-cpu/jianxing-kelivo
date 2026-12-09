@@ -48,10 +48,14 @@ class AppUpdateService {
   /// 改服务器上这个文件就等于发布新版本。
   static const String manifestUrl = 'http://118.178.110.124:8891/jx_version';
 
-  /// 与 pubspec.yaml 的 +N 一致，发版时同步改。
-  /// 冷启动时插件通道偶尔拿不到版本号，会让检查直接失败、界面像没反应，
-  /// 所以内置一份兜底，插件只当参考。
-  static const int currentBuild = 170;
+  /// 与 pubspec.yaml 的 +N 一致，发版时同步改。仅在拿不到系统版本号时兜底。
+  static const int currentBuild = 171;
+
+  /// 与 pubspec.yaml 的版本名一致，发版时同步改。同样只作兜底。
+  ///
+  /// 判断新旧用版本名（1.27.24 这种），不能用系统返回的 versionCode：
+  /// 这个包的 versionCode 是 2170，和 +170 完全不是一回事，拿它对不上。
+  static const String currentVersion = '1.27.25';
   static const MethodChannel _installer = MethodChannel('jianxing.installer');
 
   /// 用户点了「直接进入」的版本号，存在本地，这一版就不再提示。
@@ -77,7 +81,7 @@ class AppUpdateService {
   static Future<AppUpdateInfo?> checkQuietly() async {
     if (!Platform.isAndroid) return null;
     try {
-      final current = await _localBuild();
+      final localVersion = await _localVersion();
       final response = await http
           .get(Uri.parse(manifestUrl))
           .timeout(const Duration(milliseconds: 3000));
@@ -85,11 +89,18 @@ class AppUpdateService {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map) return null;
       final data = Map<String, dynamic>.from(decoded);
+      final remoteVersion = (data['version'] as String?)?.trim() ?? '';
       final remoteBuild = (data['build'] as num?)?.toInt() ?? 0;
       final url = (data['url'] as String?)?.trim() ?? '';
-      if (remoteBuild <= current || url.isEmpty) return null;
+      if (url.isEmpty) return null;
+      if (remoteVersion.contains('.')) {
+        if (!_isNewerVersion(remoteVersion, localVersion)) return null;
+      } else {
+        final current = await _localBuild();
+        if (remoteBuild <= current) return null;
+      }
       // 点过「直接进入」的版本不再弹，下一个版本照常提示。
-      if (remoteBuild <= await skippedBuild()) return null;
+      if (remoteBuild > 0 && remoteBuild <= await skippedBuild()) return null;
       return AppUpdateInfo(
         version: (data['version'] as String?)?.trim() ?? '',
         build: remoteBuild,
@@ -101,6 +112,28 @@ class AppUpdateService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// 取本机版本名（1.27.24）。插件失败就用内置常量。
+  static Future<String> _localVersion() async {
+    try {
+      final package = await PackageInfo.fromPlatform();
+      final version = package.version.trim();
+      if (version.contains('.')) return version;
+    } catch (_) {}
+    return currentVersion;
+  }
+
+  /// 按点分段比较版本名，remote 比 local 新才返回 true。
+  static bool _isNewerVersion(String remote, String local) {
+    final a = remote.split('.');
+    final b = local.split('.');
+    for (var i = 0; i < 3; i++) {
+      final x = i < a.length ? (int.tryParse(a[i]) ?? 0) : 0;
+      final y = i < b.length ? (int.tryParse(b[i]) ?? 0) : 0;
+      if (x != y) return x > y;
+    }
+    return false;
   }
 
   /// 取本机版本号：插件成功就用它，失败或取不到就用内置常量。
