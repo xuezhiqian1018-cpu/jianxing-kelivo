@@ -5986,7 +5986,8 @@ Requirements:
       '2. 拟声词、音效、环境声，用单星号斜体：*呜——*、*砰！*、*咔哒*、*哗啦啦*、*咚咚咚*。\n'
       '3. 要强调的词句，用双星号加粗但不加引号：**重要**、**绝对不行**。\n'
       '4. 旁白、动作、神态、心理描写，直接写普通文字，不加任何符号。\n'
-      '5. 每句话都严格按上面的格式写，不要漏掉符号，不要解释这些规则。';
+      '5. 每句话都严格按上面的格式写，不要漏掉符号，不要解释这些规则。\n'
+      '6. 双星号不许嵌套。';
   String _formattingGuide = defaultFormattingGuide;
   String get formattingGuide => _formattingGuide;
   Future<void> setFormattingGuide(String value) async {
