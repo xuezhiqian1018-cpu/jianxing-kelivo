@@ -39,6 +39,7 @@ import '../../workspace/pages/environment_page.dart';
 import '../../workspace/pages/skills_page.dart';
 import '../../workspace/pages/workspaces_page.dart';
 import 'log_viewer_page.dart';
+import 'db_slim_page.dart';
 import '../widgets/storage_contents_list.dart';
 import '../widgets/windows_data_directory_tile.dart';
 import 'package:Kelivo/theme/app_semantic_colors.dart';
@@ -959,6 +960,18 @@ class _StorageSpacePageState extends State<StorageSpacePage> {
                 if (i != report.categories.length - 1) _iosDivider(context),
               ],
             ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          child: _iosNavRow(
+            context,
+            icon: Icons.storage_outlined,
+            label: '数据库明细',
+            detailText: '只读',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const DbSlimPage()),
+            ),
           ),
         ),
       ],
