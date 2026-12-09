@@ -14,6 +14,8 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 import 'l10n/app_localizations.dart';
 import 'features/home/pages/home_page.dart';
+import 'features/update/app_update_service.dart';
+import 'features/update/update_page.dart';
 import 'features/migration/hive_to_sqlite_migration_page.dart';
 import 'features/migration/hive_to_sqlite_migration_service.dart';
 import 'desktop/desktop_home_page.dart';
@@ -238,6 +240,8 @@ Future<void> main(List<String> arguments) async {
     () async {
       try {
         WidgetsFlutterBinding.ensureInitialized();
+        // 简星：启动时静默查更新，和下面的初始化并行，不多等。
+        final pendingUpdate = AppUpdateService.checkQuietly();
         // Balance polling follows the badge's visibility after each frame.
         VisibilityDetectorController.instance.updateInterval = Duration.zero;
         await DesktopStartupService.prepareLaunch(arguments);
@@ -556,16 +560,26 @@ Future<void> main(List<String> arguments) async {
         // Enable edge-to-edge to allow content under system bars (Android)
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         // Start app (Flutter log capture is toggleable and off by default)
-        runApp(
-          MyApp(
-            databaseLease: processDatabaseLease,
-            mediaRunner: mediaRunner,
-            chatService: chatService,
-            businessPreferences: businessPreferences,
-            appDataDirectory: appDataDirectory,
-            restoreOutcome: restoreOutcome?.state,
-          ),
-        );
+        void launchMainApp() {
+          runApp(
+            MyApp(
+              databaseLease: processDatabaseLease,
+              mediaRunner: mediaRunner,
+              chatService: chatService,
+              businessPreferences: businessPreferences,
+              appDataDirectory: appDataDirectory,
+              restoreOutcome: restoreOutcome?.state,
+            ),
+          );
+        }
+
+        // 简星：查到新版本就先走更新流程，没有更新就直接进。
+        final updateInfo = await pendingUpdate;
+        if (updateInfo != null) {
+          runApp(JianxingUpdateApp(info: updateInfo, onSkip: launchMainApp));
+        } else {
+          launchMainApp();
+        }
       } catch (error, stackTrace) {
         if (!DesktopStartupService.isDesktop) {
           Error.throwWithStackTrace(error, stackTrace);
