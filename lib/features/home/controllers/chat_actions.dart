@@ -3469,12 +3469,24 @@ class ChatActions {
 
       if (hasWindowMemPending) {
         var memoryWritten = false;
+        var memoryCollapsed = false;
         final draft = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
         if (draft != null && draft.trim().isNotEmpty) {
           final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
-          if (cleaned.isNotEmpty) {
+          // v1.29 塌缩守门：新档案比上一版缩水超过 35% 视为「越写越短」，
+          // 拒收并保留旧档案，本轮不推进水位、下一轮重写；连续两次仍塌缩才认。
+          final prevRawLen = (currentConv?.summary ?? '').trim().length;
+          final triesRaw = currentConv?.extras[
+              ConversationPromptSettings.windowMemoryCollapseTriesKey];
+          final collapseTries = triesRaw is int ? triesRaw : 0;
+          final collapsed = cleaned.isNotEmpty &&
+              prevRawLen >= 200 &&
+              collapseTries < 2 &&
+              cleaned.length < (prevRawLen * 0.65).round();
+          if (collapsed) memoryCollapsed = true;
+          if (cleaned.isNotEmpty && !collapsed) {
             final count = await chatService.resolveTimelineGroupCount(
               conversationId,
             );
@@ -3498,6 +3510,7 @@ class ChatActions {
               next[ConversationPromptSettings.windowMemoryBackupMsgKey] =
                   state.messageId;
               next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] = 0;
               return next;
             });
             await chatService.updateConversationSummary(
@@ -3516,7 +3529,17 @@ class ChatActions {
           );
           await chatService.updateConversationExtras(conversationId, (extras) {
             final next = Map<String, dynamic>.from(extras);
-            next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+            if (memoryCollapsed) {
+              // v1.29 塌缩拒收：不推进水位，下一轮立刻重写；最多连试两次。
+              final raw =
+                  next[ConversationPromptSettings.windowMemoryCollapseTriesKey];
+              final tries = raw is int ? raw : 0;
+              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] =
+                  tries + 1;
+            } else {
+              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] = 0;
+              next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+            }
             return next;
           });
         }

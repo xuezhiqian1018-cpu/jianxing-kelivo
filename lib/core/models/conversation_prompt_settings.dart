@@ -84,6 +84,11 @@ class ConversationPromptSettings {
   static const windowMemoryBackupCountKey = 'jianxing.windowMemoryBackupCount';
   static const windowMemoryBackupMsgKey = 'jianxing.windowMemoryBackupMsg';
 
+  /// 简星 v1.29：连续塌缩（新档案比上一版缩水太多）的重试计数，
+  /// 连试两次仍塌缩就接受，避免每轮都重写。
+  static const windowMemoryCollapseTriesKey =
+      'jianxing.windowMemoryCollapseTries';
+
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
