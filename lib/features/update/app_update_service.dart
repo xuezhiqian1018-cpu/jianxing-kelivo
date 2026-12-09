@@ -47,6 +47,11 @@ class AppUpdateService {
 
   /// 改服务器上这个文件就等于发布新版本。
   static const String manifestUrl = 'http://118.178.110.124:8891/jx_version';
+
+  /// 与 pubspec.yaml 的 +N 一致，发版时同步改。
+  /// 冷启动时插件通道偶尔拿不到版本号，会让检查直接失败、界面像没反应，
+  /// 所以内置一份兜底，插件只当参考。
+  static const int currentBuild = 170;
   static const MethodChannel _installer = MethodChannel('jianxing.installer');
 
   /// 用户点了「直接进入」的版本号，存在本地，这一版就不再提示。
@@ -72,18 +77,17 @@ class AppUpdateService {
   static Future<AppUpdateInfo?> checkQuietly() async {
     if (!Platform.isAndroid) return null;
     try {
-      final package = await PackageInfo.fromPlatform();
-      final currentBuild = int.tryParse(package.buildNumber.trim()) ?? 0;
+      final current = await _localBuild();
       final response = await http
           .get(Uri.parse(manifestUrl))
-          .timeout(const Duration(milliseconds: 1500));
+          .timeout(const Duration(milliseconds: 3000));
       if (response.statusCode != 200) return null;
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is! Map) return null;
       final data = Map<String, dynamic>.from(decoded);
       final remoteBuild = (data['build'] as num?)?.toInt() ?? 0;
       final url = (data['url'] as String?)?.trim() ?? '';
-      if (remoteBuild <= currentBuild || url.isEmpty) return null;
+      if (remoteBuild <= current || url.isEmpty) return null;
       // 点过「直接进入」的版本不再弹，下一个版本照常提示。
       if (remoteBuild <= await skippedBuild()) return null;
       return AppUpdateInfo(
@@ -97,6 +101,16 @@ class AppUpdateService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// 取本机版本号：插件成功就用它，失败或取不到就用内置常量。
+  static Future<int> _localBuild() async {
+    try {
+      final package = await PackageInfo.fromPlatform();
+      final parsed = int.tryParse(package.buildNumber.trim()) ?? 0;
+      if (parsed > 0) return parsed;
+    } catch (_) {}
+    return currentBuild;
   }
 
   static Future<File> download(
