@@ -560,13 +560,16 @@ Future<void> main(List<String> arguments) async {
         // Enable edge-to-edge to allow content under system bars (Android)
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
         // Start app (Flutter log capture is toggleable and off by default)
+        // 放进闭包前先取成非空局部变量，否则闭包捕获会把类型降回可空。
+        final readyLease = processDatabaseLease;
+        final readyPreferences = businessPreferences;
         void launchMainApp() {
           runApp(
             MyApp(
-              databaseLease: processDatabaseLease,
+              databaseLease: readyLease,
               mediaRunner: mediaRunner,
               chatService: chatService,
-              businessPreferences: businessPreferences,
+              businessPreferences: readyPreferences,
               appDataDirectory: appDataDirectory,
               restoreOutcome: restoreOutcome?.state,
             ),
