@@ -54,6 +54,8 @@ class _UpdateScreenState extends State<_UpdateScreen>
   int _total = 0;
   String _message = '正在检查更新';
   bool _cancelled = false;
+  String _mode = 'full';
+  bool _merging = false;
   AppLifecycleState? _lastState;
 
   @override
@@ -107,9 +109,23 @@ class _UpdateScreenState extends State<_UpdateScreen>
       _stage = _Stage.downloading;
     });
     try {
-      final file = await AppUpdateService.download(
+      final file = await AppUpdateService.prepare(
         widget.info,
         isCancelled: () => _cancelled,
+        onStage: (stage) {
+          if (!mounted) return;
+          setState(() {
+            if (stage == 'merge') {
+              _merging = true;
+              _stage = _Stage.installing;
+            } else {
+              _mode = stage;
+              if (stage == 'patch') {
+                _total = widget.info.patchSize ?? _total;
+              }
+            }
+          });
+        },
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {
@@ -119,7 +135,10 @@ class _UpdateScreenState extends State<_UpdateScreen>
         },
       );
       if (!mounted) return;
-      setState(() => _stage = _Stage.installing);
+      setState(() {
+        _merging = false;
+        _stage = _Stage.installing;
+      });
       final opened = await AppUpdateService.install(file);
       if (!mounted) return;
       if (!opened) {
@@ -162,10 +181,11 @@ class _UpdateScreenState extends State<_UpdateScreen>
             ? ''
             : '${(progress * 100).toStringAsFixed(0)}%';
         final size = _sizeText;
-        if (size.isEmpty) return '正在下载 $percent'.trim();
-        return '正在下载 $percent\n$size';
+        final label = _mode == 'patch' ? '增量' : '完整包';
+        if (size.isEmpty) return '正在下载$label $percent'.trim();
+        return '正在下载$label $percent\n$size';
       case _Stage.installing:
-        return '已下载完成，正在打开安装界面';
+        return _merging ? '正在合并更新' : '已下载完成，正在打开安装界面';
       case _Stage.failed:
         return _message;
     }
