@@ -21,6 +21,7 @@ class ApkInstallerChannel(private val activity: MainActivity) :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "canInstall" -> result.success(canInstall())
+            "apkPath" -> result.success(activity.applicationInfo.sourceDir)
             "openInstallSettings" -> {
                 openInstallSettings()
                 result.success(true)
