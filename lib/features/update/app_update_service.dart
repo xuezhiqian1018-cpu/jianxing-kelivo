@@ -49,13 +49,13 @@ class AppUpdateService {
   static const String manifestUrl = 'http://118.178.110.124:8891/jx_version';
 
   /// 与 pubspec.yaml 的 +N 一致，发版时同步改。仅在拿不到系统版本号时兜底。
-  static const int currentBuild = 171;
+  static const int currentBuild = 172;
 
   /// 与 pubspec.yaml 的版本名一致，发版时同步改。同样只作兜底。
   ///
   /// 判断新旧用版本名（1.27.24 这种），不能用系统返回的 versionCode：
   /// 这个包的 versionCode 是 2170，和 +170 完全不是一回事，拿它对不上。
-  static const String currentVersion = '1.27.25';
+  static const String currentVersion = '1.27.26';
   static const MethodChannel _installer = MethodChannel('jianxing.installer');
 
   /// 用户点了「直接进入」的版本号，存在本地，这一版就不再提示。
