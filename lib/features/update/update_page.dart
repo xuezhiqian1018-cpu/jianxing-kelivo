@@ -177,8 +177,9 @@ class _UpdateScreenState extends State<_UpdateScreen>
       backgroundColor: const Color(0xFFFDFDFD),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 32),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Spacer(flex: 4),
               const Text(
@@ -205,7 +206,7 @@ class _UpdateScreenState extends State<_UpdateScreen>
               const SizedBox(height: 16),
               Text(
                 _statusText,
-                textAlign: TextAlign.center,
+                textAlign: TextAlign.left,
                 style: const TextStyle(
                   fontSize: 13,
                   height: 1.6,
