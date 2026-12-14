@@ -198,8 +198,12 @@ class _UpdateScreenState extends State<_UpdateScreen>
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 44),
-          child: Column(
-            children: [
+          // 简星：Column 是收缩宽度，下载态只有一个窄按钮时整块会靠左。
+          // 显式撑满可用宽度，子元素才会真的居中。
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(
+              children: [
               const Spacer(),
               const Text(
                 '简星',
@@ -236,6 +240,7 @@ class _UpdateScreenState extends State<_UpdateScreen>
               _actions(),
               const SizedBox(height: 16),
             ],
+            ),
           ),
         ),
       ),
