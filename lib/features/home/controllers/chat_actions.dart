@@ -3050,7 +3050,7 @@ class ChatActions {
     for (final pattern in [_repeatInline, _repeatLine]) {
       for (final match in pattern.allMatches(tail)) {
         // 只认刷到末尾的；正文中段偶尔重复一句不打断。
-        if (match.end < tail.length - 40) continue;
+        if (match.end < tail.length - 12) continue;
         // 同一个字刷屏（哈哈哈哈…、呜呜呜…）属于正常情绪表达，不算复读。
         final unit = match.group(1) ?? '';
         if (unit.runes.toSet().length < 2) continue;
