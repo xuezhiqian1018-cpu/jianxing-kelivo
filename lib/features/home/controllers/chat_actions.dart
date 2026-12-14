@@ -3455,6 +3455,18 @@ class ChatActions {
                 visible.length > 40 ? visible.substring(0, 40) : visible;
             return next;
           });
+          try {
+            final check = chatService.getConversation(conversationId)?.extras[
+                ConversationPromptSettings.windowMemoryDraftKey];
+            diag_log.RequestLogger.logLine(
+              '[JX-MEM] stored cleaned=${cleaned.length} '
+              'readback=${check is String ? check.length : -1}',
+            );
+          } catch (e) {
+            try {
+              diag_log.RequestLogger.logLine('[JX-MEM] stored-read error=$e');
+            } catch (_) {}
+          }
         }
       } else if (hasDraft) {
         // 第二段：确认草稿对应的消息是否仍在选中版本的历史里（没被重roll）。
@@ -3495,10 +3507,19 @@ class ChatActions {
           if (archive.isNotEmpty) {
             await chatService.updateConversationSummary(
               conversationId, archive, count);
+            try {
+              diag_log.RequestLogger.logLine(
+                '[JX-MEM] written len=${archive.length} count=$count',
+              );
+            } catch (_) {}
           }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      try {
+        diag_log.RequestLogger.logLine('[JX-MEM] settle error=$e');
+      } catch (_) {}
+    }
   }
 
   /// Finish streaming and persist final state.
