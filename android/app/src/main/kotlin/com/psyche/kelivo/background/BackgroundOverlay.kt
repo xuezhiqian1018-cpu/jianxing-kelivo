@@ -2,8 +2,10 @@ package com.psyche.kelivo.background
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -246,11 +248,35 @@ class BackgroundOverlay(
         iconKey = ""
     }
 
+    /// 当前启用的图标皮肤（粉色默认），悬浮球跟着桌面图标走。
+    private fun currentSkinIconRes(): Int {
+        val pm = context.packageManager
+        val pkg = context.packageName
+        val aliasPkg = "com.psyche.kelivo"
+        val options = listOf(
+            "IconAlias_Pink" to R.mipmap.ic_launcher_pink,
+            "IconAlias_Blue" to R.mipmap.ic_launcher_blue,
+            "IconAlias_Purple" to R.mipmap.ic_launcher_purple,
+            "IconAlias_Slate" to R.mipmap.ic_launcher_slate,
+            "IconAlias_Gold" to R.mipmap.ic_launcher_gold,
+        )
+        for ((alias, res) in options) {
+            val state = try {
+                pm.getComponentEnabledSetting(ComponentName(pkg, "$aliasPkg.$alias"))
+            } catch (_: Exception) {
+                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            }
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return res
+        }
+        return R.mipmap.ic_launcher_pink
+    }
+
     private fun updateIcon() {
         val container = icon ?: return
         val kind = runtime.setting("overlayIconKind") as? String ?: "app"
         val value = runtime.setting("overlayIconValue") as? String ?: ""
-        val key = "$kind:$value"
+        val skinRes = currentSkinIconRes()
+        val key = "$kind:$value:$skinRes"
         if (iconKey == key) return
         iconKey = key
         container.removeAllViews()
@@ -266,7 +292,7 @@ class BackgroundOverlay(
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.TRANSPARENT) }
                 clipToOutline = true
-                setImageResource(R.mipmap.ic_launcher)
+                setImageResource(skinRes)
             }
             if (kind == "image") {
                 val file = File(value)
