@@ -422,11 +422,16 @@ class ConversationPromptSettings {
         final tail = text.substring(close + end.length);
         return text.substring(0, start) + tail;
       }
-      // 未闭合：只有窗口记忆档案块才整段隐藏，其余保留正文。
+      // 未闭合：只有窗口记忆档案块才隐藏，其余保留正文。
       final rest = text.substring(bodyStart);
       final isArchive =
           begin == windowMemoryBegin && _looksLikeArchiveBody(rest);
-      return isArchive ? text.substring(0, start) : text.substring(0, start) + rest;
+      if (!isArchive) return text;
+      // 档案写在正文之前时只藏到正文开始处，别把后面的剧情一起吞掉。
+      var cut = rest.length;
+      final contentAt = _contentOpenRe.firstMatch(rest);
+      if (contentAt != null && contentAt.start > 0) cut = contentAt.start;
+      return text.substring(0, start) + rest.substring(cut);
     }
     // 流式闪烁保护：标记刚吐完、档案小标题还没到时（此时 _findHiddenBegin
     // 因「不像档案」返回 -1），藏掉末尾完整的或半个标记，等标题到了再一起剥。
