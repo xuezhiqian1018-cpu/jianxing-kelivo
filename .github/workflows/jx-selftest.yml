@@ -1,0 +1,25 @@
+name: 简星自检
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.6'
+          channel: stable
+          cache: true
+      - name: 拉依赖
+        run: flutter pub get
+      - name: 跑自检
+        run: |
+          flutter test \
+            test/jx_selfcheck_parse_test.dart \
+            test/jx_selfcheck_repeat_test.dart \
+            test/jx_selfcheck_bsdiff_test.dart \
+            test/jx_selfcheck_preset_test.dart \
+            test/jx_selfcheck_version_test.dart
