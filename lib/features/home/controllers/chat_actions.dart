@@ -5,9 +5,7 @@ import '../../../core/services/tools/view_image_tool.dart';
 import '../../../core/models/image_context.dart';
 import '../../chat/utils/image_context_budget_error.dart';
 import '../../chat/utils/image_generation_error.dart';
-
 import 'dart:math' as math;
-
 import '../../../core/models/native_compaction.dart';
 import '../../../core/services/api/native_compaction_context.dart';
 import '../../../core/services/chat/chat_context_reader.dart';
@@ -17,19 +15,15 @@ import '../../../core/services/api/request_history_context.dart';
 import '../../../core/services/api/request_image_context.dart';
 import '../../../core/services/api/response_incomplete_exception.dart';
 import '../../../core/services/api/request_token_estimate.dart';
-import '../../../core/models/token_usage.dart'
-    show jxContextBreakdownArtifactKind;
+import '../../../core/models/token_usage.dart' show jxContextBreakdownArtifactKind;
 import '../../../core/services/model_spec/model_spec_resolver.dart';
 import '../../../core/models/context_operation.dart';
 import '../../../core/models/context_compression_task.dart';
 import '../../../core/services/auth/provider_oauth_service.dart';
-
 import 'dart:async';
 import 'dart:collection';
-
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
-
 import '../../../core/database/generation_run.dart';
 import '../../../core/models/assistant.dart';
 import '../../../core/models/chat_input_data.dart';
@@ -1704,13 +1698,6 @@ class ChatActions {
 
     await cancelStreaming(conversation);
 
-    // 简星 v1.28：这条回复若刚写过窗口记忆，重roll 前先按快照退回上一版，
-    // 避免被重roll 掉的内容继续留在记忆里。
-    await _rollbackWindowMemoryIfStale(
-      conversation.id,
-      regeneratingMessageId: message.id,
-    );
-
     final isTemporaryConversation = chatService.isTemporaryConversation(
       conversation.id,
     );
@@ -1917,9 +1904,7 @@ class ChatActions {
             );
 
         // 简星 v1.8.0：落库本轮上下文分类快照
-        unawaited(
-          _persistBreakdown(assistantMessage.id, prepared.breakdownJson),
-        );
+        unawaited(_persistBreakdown(assistantMessage.id, prepared.breakdownJson));
 
         // Build user image paths
         final userImagePaths = messageGenerationService.buildUserImagePaths(
@@ -3009,11 +2994,13 @@ class ChatActions {
   /// 简星 v1.18.3 诊断：仅在"请求日志"开关打开时写 logs.txt。
   /// 每帧只记录四个正文长度数字，用来定位"正文写了很长突然变思考链、
   /// 正文整段没"到底发生在哪一层。不记录任何聊天正文；全程 try/catch，绝不影响正常生成。
-  void _diagLogFrame(stream_ctrl.StreamingState state, StreamChunk chunk) {
+  void _diagLogFrame(
+    stream_ctrl.StreamingState state,
+    StreamChunk chunk,
+  ) {
     if (!diag_log.RequestLogger.enabled) return;
     // 只记录会改变正文/思考的帧，工具/usage 帧跳过，避免刷屏。
-    final isTextFrame =
-        chunk is TextDelta ||
+    final isTextFrame = chunk is TextDelta ||
         chunk is ReasoningDelta ||
         chunk is ReasoningStart ||
         chunk is ReasoningEnd ||
@@ -3036,6 +3023,35 @@ class ChatActions {
     } catch (e) {
       // 诊断失败绝不影响生成。
     }
+  }
+
+  /// 简星：模型偶尔会卡进复读循环，正文里同一小句连刷十几次。
+  /// 只盯最近一段正文，连续十次就停；已经输出的正文一个字不改。
+  final Map<String, String> _repeatTails = {};
+  static final RegExp _repeatPattern = RegExp(r'([^\n]{2,40}?)\1{9,}$');
+
+  bool _noteRepeatTail(String messageId, String text) {
+    final merged = (_repeatTails[messageId] ?? '') + text;
+    final tail = merged.length > 4000
+        ? merged.substring(merged.length - 4000)
+        : merged;
+    _repeatTails[messageId] = tail;
+    if (tail.length < 60) return false;
+    if (_repeatPattern.firstMatch(tail) == null) return false;
+    _repeatTails.remove(messageId);
+    return true;
+  }
+
+  void _checkRepeatAndStop(stream_ctrl.StreamingState state, String text) {
+    if (!_noteRepeatTail(state.messageId, text)) return;
+    if (state.stopRequested) return;
+    state.stopRequested = true;
+    unawaited(cancelStreamingById(state.conversationId, userRequested: false));
+    try {
+      diag_log.RequestLogger.logLine(
+        '[REPEAT-STOP] 正文连续重复十次，已自动停止',
+      );
+    } catch (_) {}
   }
 
   /// Dispatch stream chunk to appropriate handler.
@@ -3072,6 +3088,7 @@ class ChatActions {
       case TextDelta(:final text):
         _handleContentChunk(state, text);
         _scheduleStreamingCheckpoint(state);
+        _checkRepeatAndStop(state, text);
       case ReasoningStart(:final id):
         streamController.handleReasoningStart(id, state);
         _publishAssistantParts(state);
@@ -3337,75 +3354,6 @@ class ChatActions {
     }
   }
 
-  /// 简星 v1.28：窗口记忆即时写入后，若来源消息已被重roll/编辑，按快照退回上一版。
-  /// [newerMessageId] 是本轮刚生成的消息 id：备份若正是它，说明刚写完，跳过。
-  /// [regeneratingMessageId] 是正在重roll 的那条消息 id：命中就立即回滚，不等下一轮。
-  Future<void> _rollbackWindowMemoryIfStale(
-    String conversationId, {
-    String? newerMessageId,
-    String? regeneratingMessageId,
-  }) async {
-    try {
-      // v1.28.1：临时会话没有落库，查不到消息行会被误判成「已删除」而清空记忆，
-      // 直接跳过。
-      if (chatService.isTemporaryConversation(conversationId)) return;
-      final conv = chatService.getConversation(conversationId);
-      if (conv == null) return;
-      final backupId =
-          conv.extras[ConversationPromptSettings.windowMemoryBackupMsgKey];
-      if (backupId is! String || backupId.isEmpty) return;
-      if (newerMessageId != null && backupId == newerMessageId) return;
-
-      var stale =
-          regeneratingMessageId != null && regeneratingMessageId == backupId;
-      if (!stale) {
-        final info = await chatService.getMessageVersionInfo(backupId);
-        if (info == null) {
-          stale = true; // 消息已被删除
-        } else {
-          final selected = conv.versionSelections[info.groupId];
-          // 选中版本记录缺失时不回滚，宁可少清也不误清。
-          stale = selected != null && selected != info.version;
-        }
-      }
-      if (!stale) return;
-
-      final prevSummary =
-          conv.extras[ConversationPromptSettings.windowMemoryBackupSummaryKey];
-      final prevCount =
-          conv.extras[ConversationPromptSettings.windowMemoryBackupCountKey];
-      // v1.28.1：快照里的旧档案是空的就不回滚。宁可留着这一版，也不能因为
-      // 一次误判把整份记忆清空——这正是「记忆突然没了」的来源。
-      if (prevSummary is! String || prevSummary.trim().isEmpty) {
-        await chatService.updateConversationExtras(conversationId, (extras) {
-          final next = Map<String, dynamic>.from(extras);
-          next.remove(ConversationPromptSettings.windowMemoryBackupSummaryKey);
-          next.remove(ConversationPromptSettings.windowMemoryBackupCountKey);
-          next.remove(ConversationPromptSettings.windowMemoryBackupMsgKey);
-          return next;
-        });
-        return;
-      }
-      await chatService.updateConversationSummary(
-        conversationId,
-        prevSummary is String ? prevSummary : '',
-        prevCount is int ? prevCount : 0,
-      );
-      await chatService.updateConversationExtras(conversationId, (extras) {
-        final next = Map<String, dynamic>.from(extras);
-        next.remove(ConversationPromptSettings.windowMemoryBackupSummaryKey);
-        next.remove(ConversationPromptSettings.windowMemoryBackupCountKey);
-        next.remove(ConversationPromptSettings.windowMemoryBackupMsgKey);
-        if (prevCount is int) {
-          next[ConversationPromptSettings.windowMemoryLastCountKey] = prevCount;
-        } else {
-          next.remove(ConversationPromptSettings.windowMemoryLastCountKey);
-        }
-        return next;
-      });
-    } catch (_) {}
-  }
-
   /// Finish streaming and persist final state.
   Future<void> _finishStreaming(
     stream_ctrl.StreamingState state, {
@@ -3444,112 +3392,85 @@ class ChatActions {
     // Replace extremely long inline base64 images with local files to avoid jank
     final processedContent = _transformAssistantContent(state);
 
-    // 简星 v1.28：窗口记忆改回老版「即时写入」。
-    // 触发轮模型吐了 <<JXMEM>> 档案 → 当场清洗、直接写进窗口记忆、推进水位；
-    // 写入前把「旧档案 + 旧水位 + 来源消息 id」存一份快照。
-    // 之后若来源消息被重roll/编辑（不再选中），按快照退回上一版：
-    // 既不拖延生效，也不会把被重roll 掉的内容留在记忆里。
-    // 轮数按「折叠后的消息条数」算，重roll/编辑不虚增。全程纯本地，零请求。
+    // 简星 v1.6.0：
+    // ① 清掉本轮一次性的"本轮新增设定"标志和遗留的旧整理标志。
+    //    设定整理已在生成入口由本地确定性完成，不再靠模型吐标记写回。
+    // ② 窗口记忆（v1.15 两段式，同时解决「档案退化成...」和「重roll污染」）：
+    //    第一段·触发轮：满6轮模型吐了 <<JXMEM>> 档案后，把「档案全文 + 来源消息id」
+    //      暂存为草稿，不写进窗口记忆、不推进水位——这条回复用户随时可能重roll掉。
+    //    第二段·下一轮：用户又发一条（上一条被保留），才检查草稿对应的消息是否
+    //      仍在折叠后的选中版本里：在→把草稿里的档案全文写进窗口记忆、推进水位；
+    //      不在（被重roll）→草稿作废，重roll的旧对话一个字都不进记忆。
+    //    ★落库正文会剥掉 JXMEM，故档案靠草稿全文存、靠消息id确认，不从历史正文读。
+    //    全程纯本地读写，零 API 请求、不多扣钱。
     try {
       final currentConv = chatService.getConversation(conversationId);
-      final hasWindowMemPending =
-          currentConv?.extras[ConversationPromptSettings
-              .windowMemoryPendingKey] !=
+      final hasWindowMemPending = currentConv?.extras[
+              ConversationPromptSettings.windowMemoryPendingKey] !=
           null;
+      final draftRaw = currentConv?.extras[
+          ConversationPromptSettings.windowMemoryDraftKey];
+      final hasDraft = draftRaw is String && draftRaw.isNotEmpty;
       await chatService.updateConversationExtras(conversationId, (extras) {
         final next = Map<String, dynamic>.from(extras);
         next.remove(ConversationPromptSettings.settingRewritePendingKey);
         next.remove(ConversationPromptSettings.activeSettingKey);
-        next.remove(ConversationPromptSettings.windowMemoryPendingKey);
-        // 旧版草稿机制已停用：残留草稿一律作废，避免陈旧档案混进来。
-        next.remove(ConversationPromptSettings.windowMemoryDraftKey);
-        next.remove(ConversationPromptSettings.windowMemoryDraftMsgKey);
         return next;
       });
 
+      // 折叠成当前选中版本，排除本轮刚生成、尚未确认的 assistant。
+      final recentRaw = chatService.getRecentMessages(conversationId);
+      final recent = messageGenerationService.messageBuilderService
+          .collapseVersions(recentRaw, _versionSelections);
+      final stableRecent = recent.isNotEmpty &&
+              recent.last.role == 'assistant'
+          ? recent.sublist(0, recent.length - 1)
+          : recent;
+
       if (hasWindowMemPending) {
-        var memoryWritten = false;
-        var memoryCollapsed = false;
+        // 第一段：本轮吐的档案全文 + 来源消息id 存草稿，不写档案、不推进水位。
         final draft = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
-        if (draft != null && draft.trim().isNotEmpty) {
-          final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
-          // v1.29 塌缩守门：新档案比上一版缩水超过 35% 视为「越写越短」，
-          // 拒收并保留旧档案，本轮不推进水位、下一轮重写；连续两次仍塌缩才认。
-          final prevRawLen = (currentConv?.summary ?? '').trim().length;
-          final triesRaw = currentConv?.extras[
-              ConversationPromptSettings.windowMemoryCollapseTriesKey];
-          final collapseTries = triesRaw is int ? triesRaw : 0;
-          final collapsed = cleaned.isNotEmpty &&
-              prevRawLen >= 200 &&
-              collapseTries < 2 &&
-              cleaned.length < (prevRawLen * 0.65).round();
-          if (collapsed) memoryCollapsed = true;
-          if (cleaned.isNotEmpty && !collapsed) {
-            final count = await chatService.resolveTimelineGroupCount(
-              conversationId,
-            );
-            final prevSummary = currentConv?.summary ?? '';
-            final prevCount = currentConv
-                ?.extras[ConversationPromptSettings.windowMemoryLastCountKey];
-            await chatService.updateConversationExtras(conversationId, (
-              extras,
-            ) {
-              final next = Map<String, dynamic>.from(extras);
-              next[ConversationPromptSettings.windowMemoryBackupSummaryKey] =
-                  prevSummary;
-              if (prevCount is int) {
-                next[ConversationPromptSettings.windowMemoryBackupCountKey] =
-                    prevCount;
-              } else {
-                next.remove(
-                  ConversationPromptSettings.windowMemoryBackupCountKey,
-                );
-              }
-              next[ConversationPromptSettings.windowMemoryBackupMsgKey] =
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+          if (draft != null && draft.trim().isNotEmpty) {
+            final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
+            if (cleaned.isNotEmpty) {
+              next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
+              next[ConversationPromptSettings.windowMemoryDraftMsgKey] =
                   state.messageId;
-              next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
-              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] = 0;
-              return next;
-            });
+            }
+          }
+          return next;
+        });
+      } else if (hasDraft) {
+        // 第二段：确认草稿对应的消息是否仍在选中版本的历史里（没被重roll）。
+        final draftMsgId = currentConv?.extras[
+            ConversationPromptSettings.windowMemoryDraftMsgKey];
+        final stillConfirmed = stableRecent.any(
+          (m) => m.role == 'assistant' && m.id == draftMsgId,
+        );
+        final msgCount = chatService.getMessageCount(conversationId);
+        final count = msgCount >= 0 ? msgCount : 0;
+        await chatService.updateConversationExtras(conversationId, (extras) {
+          final next = Map<String, dynamic>.from(extras);
+          next.remove(ConversationPromptSettings.windowMemoryDraftKey);
+          next.remove(ConversationPromptSettings.windowMemoryDraftMsgKey);
+          if (stillConfirmed) {
+            next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+          }
+          return next;
+        });
+        if (stillConfirmed) {
+          final archive = ConversationPromptSettings.cleanWindowMemory(draftRaw);
+          if (archive.isNotEmpty) {
             await chatService.updateConversationSummary(
-              conversationId,
-              cleaned,
-              count,
-            );
-            memoryWritten = true;
+              conversationId, archive, count);
           }
         }
-        if (!memoryWritten) {
-          // v1.28.1：这轮没吐可用档案，把水位推到当前条数，等下一个 6 轮再来。
-          // 否则水位一直是旧的，每轮都会带记忆任务，白花 token。
-          final count = await chatService.resolveTimelineGroupCount(
-            conversationId,
-          );
-          await chatService.updateConversationExtras(conversationId, (extras) {
-            final next = Map<String, dynamic>.from(extras);
-            if (memoryCollapsed) {
-              // v1.29 塌缩拒收：不推进水位，下一轮立刻重写；最多连试两次。
-              final raw =
-                  next[ConversationPromptSettings.windowMemoryCollapseTriesKey];
-              final tries = raw is int ? raw : 0;
-              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] =
-                  tries + 1;
-            } else {
-              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] = 0;
-              next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
-            }
-            return next;
-          });
-        }
       }
-
-      // 本次生成的备份先跳过；留给下一次生成或重roll 时判定。
-      await _rollbackWindowMemoryIfStale(
-        conversationId,
-        newerMessageId: state.messageId,
-      );
     } catch (_) {}
 
     // Compute final duration
