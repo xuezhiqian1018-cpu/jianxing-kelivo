@@ -904,6 +904,50 @@ class PresetItem {
           ));
         }
       }
+      // 简星：酒馆（SillyTavern）预设格式——prompts[] 定义条目，
+      // prompt_order[] 只负责顺序，启用状态一律以每条 prompts[].enabled 为准。
+      final rawPrompts = map['prompts'];
+      if (prompts.isEmpty && rawPrompts is List) {
+        final order = <String>[];
+        final rawOrder = map['prompt_order'];
+        if (rawOrder is List) {
+          for (final o in rawOrder) {
+            if (o is Map) {
+              final id = (o['identifier'] ?? '').toString();
+              if (id.isNotEmpty) order.add(id);
+            }
+          }
+        }
+        final byId = <String, PresetPrompt>{};
+        var seq = 0;
+        for (final raw in rawPrompts) {
+          if (raw is! Map) continue;
+          final pm = Map<String, dynamic>.from(raw);
+          final identifier =
+              (pm['identifier'] ?? pm['id'] ?? 'prompt_${seq++}').toString();
+          final isSystem = pm['system_prompt'] == true || pm['marker'] == true;
+          final depth = pm['injection_depth'];
+          byId[identifier] = PresetPrompt(
+            identifier: identifier,
+            name: (pm['name'] ?? identifier).toString(),
+            content: (pm['content'] ?? '').toString(),
+            role: (pm['role'] ?? 'system').toString(),
+            enabled: pm['enabled'] is bool ? pm['enabled'] as bool : true,
+            systemPrompt: isSystem,
+            position: pm['injection_position'] == 1
+                ? PresetPrompt.positionEnd
+                : PresetPrompt.positionNormal,
+            injectionDepth: depth is int ? depth : 0,
+            injectionMode: (pm['injection_mode'] ?? 'relative').toString(),
+          );
+        }
+        for (final id in order) {
+          final item = byId.remove(id);
+          if (item != null) prompts.add(item);
+        }
+        prompts.addAll(byId.values);
+      }
+
       if (prompts.isEmpty) continue;
 
       // 参数：小手机放在 params{}，顶层也兼容。
