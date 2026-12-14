@@ -1,17 +1,20 @@
 import 'package:flutter_test/flutter_test.dart';
 
-/// 与 lib/features/home/controllers/chat_actions.dart 的 _repeatPattern 保持同一规则。
-final _repeatPattern = RegExp(r'([^\n]{4,40}?)\1{9,}$');
+/// 与 lib/features/home/controllers/chat_actions.dart 的判定规则保持同一份。
+final _repeatInline = RegExp(r'([^\n]{4,40})\1{9,}');
+final _repeatLine = RegExp(r'([^\n]{4,40})\n(?:\1\n){9,}');
 
-/// 返回是否判定为本轮复读（连续十次同一小句）。
 bool repeatDetected(String tail) {
   if (tail.length < 60) return false;
-  final m = _repeatPattern.firstMatch(tail.trimRight());
-  if (m == null) return false;
-  final unit = m.group(1) ?? '';
-  // 全是同一个字的重复（哈哈哈哈…）属于正常情绪表达，不当作复读。
-  if (unit.runes.toSet().length < 2) return false;
-  return true;
+  for (final pattern in [_repeatInline, _repeatLine]) {
+    for (final m in pattern.allMatches(tail)) {
+      if (m.end < tail.length - 40) continue;
+      final unit = m.group(1) ?? '';
+      if (unit.runes.toSet().length < 2) continue;
+      return true;
+    }
+  }
+  return false;
 }
 
 void main() {
@@ -40,6 +43,13 @@ void main() {
     test('表格行重复十次：触发', () {
       final tail = List.filled(10, '| 沈洁 | 16 | 高三 |\n').join();
       expect(repeatDetected(tail), isTrue);
+    });
+
+    test('正文中段重复、结尾正常：不触发', () {
+      final head = List.filled(10, "Let's hush.]?>?}] ").join();
+      final tail =
+          '$head后面剧情继续：他推门进来，把外套挂在椅背上，倒了一杯水，坐下来慢慢喝完。';
+      expect(repeatDetected(tail), isFalse);
     });
   });
 }
