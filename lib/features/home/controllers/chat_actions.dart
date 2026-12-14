@@ -3377,26 +3377,6 @@ class ChatActions {
 
   /// 简星：窗口记忆两段式落库。正常写完、用户中途停止都要跑一遍，
   /// 否则一按停止就把这一轮已经写出来的档案整段丢掉。
-  /// 新档案若把旧档案的内容丢了（模型重写了、格式也换了），
-  /// 本地把旧内容保住再合并，不让它直接覆盖掉旧记忆。
-  static String _mergeWindowMemory(String old, String fresh) {
-    if (old.isEmpty) return fresh;
-    if (fresh.contains(old)) return fresh;
-    final lines = old
-        .split('\n')
-        .map((e) => e.trim())
-        .where((e) => e.length >= 8)
-        .toList();
-    if (lines.isEmpty) return fresh;
-    var hit = 0;
-    for (final line in lines) {
-      if (fresh.contains(line)) hit++;
-    }
-    final coverage = hit / lines.length;
-    if (coverage >= 0.6) return fresh;
-    return '$old\n\n【新版补充】\n$fresh';
-  }
-
   Future<void> _settleWindowMemory(
     String conversationId,
     stream_ctrl.StreamingState? state,
@@ -3526,7 +3506,9 @@ class ChatActions {
           final archive = ConversationPromptSettings.cleanWindowMemory(draftRaw);
           if (archive.isNotEmpty) {
             final oldMem = (currentConv?.summary ?? '').trim();
-            final merged = _mergeWindowMemory(oldMem, archive);
+            // 不再自动拼接：新旧话题重复但字面不同时会叠出重复内容。
+            // 旧档案靠注入给模型按"只增不减"合并，这里只做备份。
+            final merged = archive;
             if (oldMem.isNotEmpty) {
               try {
                 await chatService.updateConversationExtras(
