@@ -3381,6 +3381,11 @@ class ChatActions {
     String conversationId,
     stream_ctrl.StreamingState? state,
   ) async {
+    try {
+      diag_log.RequestLogger.logLine(
+        '[JX-MEM] settle enter state=${state != null} cid=$conversationId',
+      );
+    } catch (_) {}
     if (state == null) return;
     // 简星 v1.6.0：
     // ① 清掉本轮一次性的"本轮新增设定"标志和遗留的旧整理标志。
@@ -3666,6 +3671,8 @@ class ChatActions {
     final subscription = _conversationStreams[conversationId];
     state.finishRequestTiming();
     state.finishHandled = true;
+    // 简星：连接断开/出错收尾也要处理窗口记忆，抗截断长连接常走这条路。
+    await _settleWindowMemory(conversationId, state);
     final oauthFailure =
         e is ProviderOAuthException &&
         e.kind == ProviderOAuthFailure.loginRequired;
