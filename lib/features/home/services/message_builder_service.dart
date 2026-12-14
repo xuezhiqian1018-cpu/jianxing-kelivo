@@ -2221,15 +2221,9 @@ class MessageBuilderService {
     // 此前只在 buildDetachedTextContext（定时任务路径）注入，聊天请求没带，
     // 模型看不到旧档案只能重写，写回就把旧记忆覆盖了。
     final prevWindowMem =
-        (conversation?.summary ?? '').replaceAll(RegExp(r'\n{2,}'), '\n').trim();
-    if (prevWindowMem.isNotEmpty) {
-      extraInstructions.add(
-        '【人物关系档案｜上一版，请在此基础上更新，不要推倒重写】\n'
-        '$prevWindowMem\n'
-        '（这是到目前为止已经记下的人物关系和关键事实。若本轮被要求更新档案，'
-        '请在这份内容上合并新增的人物、关系和已成立的事实，重复的合并、过时的删掉，'
-        '不要另起炉灶、也不要丢掉已经攒下的内容。）',
-      );
+        ConversationPromptSettings.buildWindowMemoryInjection(conversation?.summary);
+    if (prevWindowMem != null) {
+      extraInstructions.add(prevWindowMem);
       extraKinds.add('windowMemory');
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
