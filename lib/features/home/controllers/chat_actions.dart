@@ -3459,6 +3459,11 @@ class ChatActions {
               next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
               next[ConversationPromptSettings.windowMemoryDraftMsgKey] =
                   state.messageId;
+              final visible = ConversationPromptSettings.stripHiddenBlocks(
+                state.fullContentRaw,
+              ).trim();
+              next[ConversationPromptSettings.windowMemoryDraftPrintKey] =
+                  visible.length > 40 ? visible.substring(0, 40) : visible;
             }
           }
           return next;
@@ -3467,15 +3472,31 @@ class ChatActions {
         // 第二段：确认草稿对应的消息是否仍在选中版本的历史里（没被重roll）。
         final draftMsgId = currentConv?.extras[
             ConversationPromptSettings.windowMemoryDraftMsgKey];
-        final stillConfirmed = stableRecent.any(
-          (m) => m.role == 'assistant' && m.id == draftMsgId,
-        );
+        final draftPrint = currentConv?.extras[
+            ConversationPromptSettings.windowMemoryDraftPrintKey];
+        final stillConfirmed = stableRecent.any((m) {
+          if (m.role != 'assistant') return false;
+          if (m.id == draftMsgId) return true;
+          // 落库后的消息 id 可能与生成时不同：再用正文开头确认一次。
+          if (draftPrint is String && draftPrint.length >= 12) {
+            final body = m.content.trimLeft();
+            return body.startsWith(draftPrint.substring(0, 12));
+          }
+          return false;
+        });
+        try {
+          diag_log.RequestLogger.logLine(
+            '[JX-MEM] pending=$hasWindowMemPending draft=$hasDraft '
+            'confirm=$stillConfirmed id=$draftMsgId',
+          );
+        } catch (_) {}
         final msgCount = chatService.getMessageCount(conversationId);
         final count = msgCount >= 0 ? msgCount : 0;
         await chatService.updateConversationExtras(conversationId, (extras) {
           final next = Map<String, dynamic>.from(extras);
           next.remove(ConversationPromptSettings.windowMemoryDraftKey);
           next.remove(ConversationPromptSettings.windowMemoryDraftMsgKey);
+          next.remove(ConversationPromptSettings.windowMemoryDraftPrintKey);
           if (stillConfirmed) {
             next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
           }
