@@ -200,7 +200,7 @@ class _UpdateScreenState extends State<_UpdateScreen>
           padding: const EdgeInsets.symmetric(horizontal: 44),
           child: Column(
             children: [
-              const Spacer(flex: 4),
+              const Spacer(),
               const Text(
                 '简星',
                 style: TextStyle(
@@ -220,7 +220,7 @@ class _UpdateScreenState extends State<_UpdateScreen>
                   color: _muted,
                 ),
               ),
-              const Spacer(flex: 3),
+              const SizedBox(height: 44),
               _indicator(),
               const SizedBox(height: 16),
               Text(
@@ -232,7 +232,7 @@ class _UpdateScreenState extends State<_UpdateScreen>
                   color: _muted,
                 ),
               ),
-              const Spacer(flex: 4),
+              const Spacer(),
               _actions(),
               const SizedBox(height: 16),
             ],
