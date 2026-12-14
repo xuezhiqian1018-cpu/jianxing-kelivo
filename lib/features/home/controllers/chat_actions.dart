@@ -2272,6 +2272,8 @@ class ChatActions {
       streamController.markStreamingEnded(visibleStreaming.id);
       streamController.cleanupTimers(visibleStreaming.id);
       final cancelState = _streamingStates[visibleStreaming.id];
+      // 简星：用户中途停止时也把本轮档案草稿落下来。
+      await _settleWindowMemory(cid, cancelState);
       if (cancelState != null) {
         cancelState.finishRequestTiming();
         _setRetryStatus(cancelState, null);
@@ -3372,44 +3374,14 @@ class ChatActions {
     }
   }
 
-  /// Finish streaming and persist final state.
-  Future<void> _finishStreaming(
-    stream_ctrl.StreamingState state, {
-    bool generateTitle = true,
-  }) => _runTerminalOperation(state.messageId, () async {
-    state.finishRequestTiming();
-    final messageId = state.messageId;
-    final conversationId = state.conversationId;
 
-    // Mark streaming as ended to allow UI rebuilds again
-    streamController.markStreamingEnded(messageId);
-
-    // Let the smoothing buffer catch up first: cleanupTimers publishes the
-    // whole remaining backlog at once, which a bottom-pinned timeline shows as
-    // a single large jump just before the reply ends.
-    await streamController.drainSmoothStream(messageId);
-
-    // Clean up stream throttle timer and flush final content
-    streamController.cleanupTimers(messageId);
-
-    final shouldGenerateTitle =
-        generateTitle && state.ctx.generateTitleOnFinish && !state.titleQueued;
-    if (state.finishHandled) {
-      if (shouldGenerateTitle) {
-        state.titleQueued = true;
-        onMaybeGenerateTitle?.call(conversationId);
-      }
-      return;
-    }
-    state.finishHandled = true;
-    if (shouldGenerateTitle) {
-      state.titleQueued = true;
-    }
-    streamController.finishReasoningIfNeeded(messageId);
-
-    // Replace extremely long inline base64 images with local files to avoid jank
-    final processedContent = _transformAssistantContent(state);
-
+  /// 简星：窗口记忆两段式落库。正常写完、用户中途停止都要跑一遍，
+  /// 否则一按停止就把这一轮已经写出来的档案整段丢掉。
+  Future<void> _settleWindowMemory(
+    String conversationId,
+    stream_ctrl.StreamingState? state,
+  ) async {
+    if (state == null) return;
     // 简星 v1.6.0：
     // ① 清掉本轮一次性的"本轮新增设定"标志和遗留的旧整理标志。
     //    设定整理已在生成入口由本地确定性完成，不再靠模型吐标记写回。
@@ -3522,6 +3494,47 @@ class ChatActions {
         }
       }
     } catch (_) {}
+  }
+
+  /// Finish streaming and persist final state.
+  Future<void> _finishStreaming(
+    stream_ctrl.StreamingState state, {
+    bool generateTitle = true,
+  }) => _runTerminalOperation(state.messageId, () async {
+    state.finishRequestTiming();
+    final messageId = state.messageId;
+    final conversationId = state.conversationId;
+
+    // Mark streaming as ended to allow UI rebuilds again
+    streamController.markStreamingEnded(messageId);
+
+    // Let the smoothing buffer catch up first: cleanupTimers publishes the
+    // whole remaining backlog at once, which a bottom-pinned timeline shows as
+    // a single large jump just before the reply ends.
+    await streamController.drainSmoothStream(messageId);
+
+    // Clean up stream throttle timer and flush final content
+    streamController.cleanupTimers(messageId);
+
+    final shouldGenerateTitle =
+        generateTitle && state.ctx.generateTitleOnFinish && !state.titleQueued;
+    if (state.finishHandled) {
+      if (shouldGenerateTitle) {
+        state.titleQueued = true;
+        onMaybeGenerateTitle?.call(conversationId);
+      }
+      return;
+    }
+    state.finishHandled = true;
+    if (shouldGenerateTitle) {
+      state.titleQueued = true;
+    }
+    streamController.finishReasoningIfNeeded(messageId);
+
+    // Replace extremely long inline base64 images with local files to avoid jank
+    final processedContent = _transformAssistantContent(state);
+
+    await _settleWindowMemory(conversationId, state);
 
     // Compute final duration
     final finalDurationMs = state.durationMs;
