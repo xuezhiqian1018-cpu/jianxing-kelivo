@@ -8,7 +8,7 @@ bool repeatDetected(String tail) {
   if (tail.length < 60) return false;
   for (final pattern in [_repeatInline, _repeatLine]) {
     for (final m in pattern.allMatches(tail)) {
-      if (m.end < tail.length - 40) continue;
+      if (m.end < tail.length - 12) continue;
       final unit = m.group(1) ?? '';
       if (unit.runes.toSet().length < 2) continue;
       return true;
