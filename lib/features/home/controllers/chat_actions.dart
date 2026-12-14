@@ -3037,7 +3037,7 @@ class ChatActions {
         : merged;
     _repeatTails[messageId] = tail;
     if (tail.length < 60) return false;
-    final match = _repeatPattern.firstMatch(tail);
+    final match = _repeatPattern.firstMatch(tail.trimRight());
     if (match == null) return false;
     // 同一个字刷屏（哈哈哈哈…、呜呜呜…）属于正常情绪表达，不算复读。
     final unit = match.group(1) ?? '';
