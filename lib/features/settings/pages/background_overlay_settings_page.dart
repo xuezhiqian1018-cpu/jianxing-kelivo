@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import 'package:syncfusion_flutter_core/theme.dart';
 import 'package:syncfusion_flutter_sliders/sliders.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/models/mobile_background_settings.dart';
 import '../../../core/providers/settings_provider.dart';
@@ -19,6 +20,7 @@ import '../../../shared/widgets/section_card.dart';
 import '../../../shared/widgets/segmented_tabs.dart';
 import '../../../shared/widgets/snackbar.dart';
 import '../widgets/background_status_preview.dart';
+import 'icon_skin_page.dart';
 
 /// Android's overlay editor stays on its own page so permissions and actual
 /// background-runtime state remain easy to scan on the parent settings page.
@@ -37,6 +39,9 @@ class _BackgroundOverlaySettingsPageState
   bool _importing = false;
   late BackgroundOverlayAppearance _appearance;
 
+  /// 悬浮球用哪个皮肤图标，跟着桌面图标走。
+  String _skinAsset = 'assets/iconskin/ic_pink.png';
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +49,19 @@ class _BackgroundOverlaySettingsPageState
         .read<SettingsProvider>()
         .mobileBackground
         .overlayAppearance;
+    _loadSkin();
+  }
+
+  Future<void> _loadSkin() async {
+    var key = 'pink';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      key = prefs.getString('jianxing.icon_skin') ?? 'pink';
+    } catch (_) {}
+    final asset = IconSkinPage.skins
+        .firstWhere((s) => s.$1 == key, orElse: () => IconSkinPage.skins.first)
+        .$3;
+    if (mounted) setState(() => _skinAsset = asset);
   }
 
   Future<void> _save(MobileBackgroundSettings value) async {
@@ -127,7 +145,7 @@ class _BackgroundOverlaySettingsPageState
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => const Icon(LucideIcons.sparkles, size: 28),
         ),
-        _ => Image.asset('assets/app_icon.png', width: 34, height: 34),
+        _ => Image.asset(_skinAsset, width: 34, height: 34),
       };
 
   @override
