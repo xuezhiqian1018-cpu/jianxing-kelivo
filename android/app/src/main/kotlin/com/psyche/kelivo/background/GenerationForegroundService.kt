@@ -17,6 +17,7 @@ class GenerationForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 简星：系统回收后让 Android 尝试把服务重建回来（intent 可能为 null）。
         // A new run can arrive before Android destroys a just-stopped service.
         stopping = false
         // Even if completion raced service creation, satisfy the platform's
@@ -42,7 +43,7 @@ class GenerationForegroundService : Service() {
             runtime.serviceFailed("foreground_service_failed: ${error.message}")
             stopGenerationService()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     fun refresh() {
