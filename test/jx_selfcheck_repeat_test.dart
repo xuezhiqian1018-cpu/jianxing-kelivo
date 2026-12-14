@@ -6,7 +6,7 @@ final _repeatPattern = RegExp(r'([^\n]{4,40}?)\1{9,}$');
 /// 返回是否判定为本轮复读（连续十次同一小句）。
 bool repeatDetected(String tail) {
   if (tail.length < 60) return false;
-  final m = _repeatPattern.firstMatch(tail);
+  final m = _repeatPattern.firstMatch(tail.trimRight());
   if (m == null) return false;
   final unit = m.group(1) ?? '';
   // 全是同一个字的重复（哈哈哈哈…）属于正常情绪表达，不当作复读。
