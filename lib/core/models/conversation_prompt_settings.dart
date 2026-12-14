@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'assistant.dart';
 
 /// Prompt overrides owned by a conversation, persisted in its Drift extras.
@@ -9,10 +7,8 @@ class ConversationPromptSettings {
   static const instructionIdsKey = 'prompt.instructionIds';
   static const worldBookIdsKey = 'prompt.worldBookIds';
   static const userSettingKey = 'prompt.userSetting';
-
   /// 简星：历次括号指令的累积（只为让模型看到提过什么），仅供参考。
   static const bracketInstructionKey = 'prompt.bracketInstruction';
-
   /// 简星：本轮实际生效的括号指令。只认本轮写的，本轮没写就清空、不沿用。
   static const activeInstructionKey = 'prompt.activeInstruction';
   // 简星 v8：对话设置里的模型参数与背景，null = 跟随助手/全局，非 null = 本窗口覆盖
@@ -23,95 +19,62 @@ class ConversationPromptSettings {
   static const contextMessageSizeKey = 'prompt.contextMessageSize';
   static const backgroundImageKey = 'prompt.backgroundImage';
   static const backgroundOpacityKey = 'prompt.backgroundOpacity';
-
   /// 简星 v9：酒馆预设的 Top K / 三种惩罚，JSON 字符串，走请求体透传。
   static const samplerBodyKey = 'prompt.samplerBody';
-
   /// 简星：小手机预设里 user/assistant 角色的板块，JSON 数组字符串。
   /// 应用预设时单独存这里，注入时按角色插到历史消息之前。
   static const rolePreambleKey = 'prompt.rolePreamble';
-
   /// 简星 v1.22：预设里「对话末尾」位置的板块，JSON 数组字符串。
   /// 注入时作为独立消息压到聊天历史之后（近因效应最高）。
   static const presetPostHistoryKey = 'prompt.presetPostHistory';
-
   /// 简星：当前窗口应用的预设名称，只用于加号菜单「预设」行右侧显示。
   static const presetNameKey = 'prompt.presetName';
-
   /// 简星：预设的 system 正文，独立于「指令」框。应用预设不再占用指令框。
   static const presetSystemKey = 'prompt.presetSystem';
-
   /// 简星：当前窗口所用预设的完整快照，供「编辑本窗口预设」时载入副本。
   static const presetJsonKey = 'prompt.presetJson';
-
   /// 简星：本窗口是否应用了预设，驱动预设面板的勾选状态。
   static const presetAppliedKey = 'prompt.presetApplied';
-
   /// 简星：本窗口是否启用系统提示（指令/预设）。已改为默认开启、界面不再显示，
   /// 指令与预设恒生效。保留 key 仅为兼容旧数据，不影响行为。
   static const systemPromptEnabledKey = 'prompt.systemPromptEnabled';
-
   /// 简星 v1.5.1：本轮有新【】设定时写入的一次性隐藏标志，触发模型"整理重写设定"。
   /// 界面不可见、不进设置页、生成完成后清除。
   static const settingRewritePendingKey = 'prompt.settingRewritePending';
-
   /// 简星 v1.6.0：本轮新写的【】设定原文，作为"本轮必须遵守的指令"注入，用完即清。
   static const activeSettingKey = 'prompt.activeSetting';
-
   /// 模型把整理后的完整设定档案包在这对隐藏标记里返回，界面显示层会整段吞掉。
   /// 用类 XML 标记，模型输出准确率最高；正文几乎不可能误触发。
   static const settingRewriteBegin = '<<JXCFG>>';
   static const settingRewriteEnd = '<</JXCFG>>';
-
   /// 简星 v1.5.2：窗口记忆上次刷新时的消息数水位，用于每6轮捎带刷新。
   static const windowMemoryLastCountKey = 'jianxing.windowMemoryLastCount';
-
   /// 简星 v1.5.2：本轮需要捎带「窗口记忆概要」的一次性标志。
   static const windowMemoryPendingKey = 'jianxing.windowMemoryPending';
-
   /// 简星 v1.14：满6轮那轮模型吐的 JXMEM 档案先暂存到这里，不立刻写进窗口记忆。
   /// 等下一轮用户继续聊（上一轮被保留）才写入；若上一轮被重roll掉则作废。
   static const windowMemoryDraftKey = 'jianxing.windowMemoryDraft';
-
   /// 简星 v1.15：草稿对应的那条 assistant 消息 id，用来确认它是否仍在选中版本里
   /// （没被重roll）。落库正文会剥掉 JXMEM，所以靠消息 id 确认、档案全文存草稿。
   static const windowMemoryDraftMsgKey = 'jianxing.windowMemoryDraftMsg';
-
-  /// 简星 v1.28：改回即时写入后，写入前的旧档案备份。若来源消息被重roll/编辑，
-  /// 就按这份快照把窗口记忆退回上一版，避免脏档案留下。
-  static const windowMemoryBackupSummaryKey =
-      'jianxing.windowMemoryBackupSummary';
-  static const windowMemoryBackupCountKey = 'jianxing.windowMemoryBackupCount';
-  static const windowMemoryBackupMsgKey = 'jianxing.windowMemoryBackupMsg';
-
-  /// 简星 v1.29：连续塌缩（新档案比上一版缩水太多）的重试计数，
-  /// 连试两次仍塌缩就接受，避免每轮都重写。
-  static const windowMemoryCollapseTriesKey =
-      'jianxing.windowMemoryCollapseTries';
-
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
-
   /// 简星 v1.9.0：原版自动摘要（喂「过往对话回忆」）独立存的字段，
   /// 与窗口记忆 conversation.summary 彻底分开，避免整段正文盖掉人物档案。
   static const recallSummaryExtrasKey = 'jianxing.recallSummary';
-
   /// 简星 v1.9.0：自动摘要自己的消息水位，不再共用窗口记忆的水位。
   static const recallLastCountExtrasKey = 'jianxing.recallLastCount';
 
   final String systemPrompt;
-
   /// 预设的 system 正文，独立于用户自己填的「指令」。
   final String presetSystem;
-
   /// 本窗口是否启用系统提示（指令/预设），默认开启、恒生效。
   final bool systemPromptEnabled;
   final List<String> instructionIds;
   final List<String> worldBookIds;
   final String userSetting;
   final String bracketInstruction;
-
   /// 本轮实际生效的括号指令（本轮没写则为空，不沿用上一轮）。
   final String activeInstruction;
   // null 表示不覆盖，使用助手/全局值
@@ -182,24 +145,16 @@ class ConversationPromptSettings {
       instructionIds: ids(instructionIdsKey),
       worldBookIds: ids(worldBookIdsKey),
       userSetting: _adaptUserSetting(
-        extras[userSettingKey] is String
-            ? extras[userSettingKey] as String
-            : '',
+        extras[userSettingKey] is String ? extras[userSettingKey] as String : '',
       ),
-      bracketInstruction: extras[bracketInstructionKey] is String
-          ? extras[bracketInstructionKey] as String
-          : '',
-      activeInstruction: extras[activeInstructionKey] is String
-          ? extras[activeInstructionKey] as String
-          : '',
+      bracketInstruction: extras[bracketInstructionKey] is String ? extras[bracketInstructionKey] as String : '',
+      activeInstruction: extras[activeInstructionKey] is String ? extras[activeInstructionKey] as String : '',
       temperature: dbl(temperatureKey),
       topP: dbl(topPKey),
       maxTokens: integer(maxTokensKey),
       streamOutput: boolean(streamOutputKey),
       contextMessageSize: integer(contextMessageSizeKey),
-      backgroundImage:
-          extras[backgroundImageKey] is String &&
-              (extras[backgroundImageKey] as String).isNotEmpty
+      backgroundImage: extras[backgroundImageKey] is String && (extras[backgroundImageKey] as String).isNotEmpty
           ? extras[backgroundImageKey] as String
           : null,
       backgroundOpacity: dbl(backgroundOpacityKey),
@@ -222,25 +177,10 @@ class ConversationPromptSettings {
   Map<String, dynamic> applyTo(Map<String, dynamic> extras) {
     final next = Map<String, dynamic>.from(extras);
     for (final key in [
-      systemPromptKey,
-      systemPromptEnabledKey,
-      instructionIdsKey,
-      worldBookIdsKey,
-      userSettingKey,
-      bracketInstructionKey,
-      activeInstructionKey,
-      temperatureKey,
-      topPKey,
-      maxTokensKey,
-      streamOutputKey,
-      contextMessageSizeKey,
-      backgroundImageKey,
-      backgroundOpacityKey,
-      presetSystemKey,
-      presetJsonKey,
-      presetAppliedKey,
-      presetNameKey,
-      samplerBodyKey,
+      systemPromptKey, systemPromptEnabledKey, instructionIdsKey, worldBookIdsKey, userSettingKey,
+      bracketInstructionKey, activeInstructionKey, temperatureKey, topPKey, maxTokensKey,
+      streamOutputKey, contextMessageSizeKey, backgroundImageKey, backgroundOpacityKey,
+      presetSystemKey, presetJsonKey, presetAppliedKey, presetNameKey, samplerBodyKey,
       presetPostHistoryKey,
     ]) {
       next.remove(key);
@@ -254,19 +194,15 @@ class ConversationPromptSettings {
       next[worldBookIdsKey] = List<String>.from(worldBookIds);
     }
     if (userSetting.isNotEmpty) next[userSettingKey] = userSetting;
-    if (bracketInstruction.isNotEmpty)
-      next[bracketInstructionKey] = bracketInstruction;
-    if (activeInstruction.isNotEmpty)
-      next[activeInstructionKey] = activeInstruction;
+    if (bracketInstruction.isNotEmpty) next[bracketInstructionKey] = bracketInstruction;
+    if (activeInstruction.isNotEmpty) next[activeInstructionKey] = activeInstruction;
     if (temperature != null) next[temperatureKey] = temperature;
     if (topP != null) next[topPKey] = topP;
     if (maxTokens != null) next[maxTokensKey] = maxTokens;
     if (streamOutput != null) next[streamOutputKey] = streamOutput;
-    if (contextMessageSize != null)
-      next[contextMessageSizeKey] = contextMessageSize;
+    if (contextMessageSize != null) next[contextMessageSizeKey] = contextMessageSize;
     if (backgroundImage != null) next[backgroundImageKey] = backgroundImage;
-    if (backgroundOpacity != null)
-      next[backgroundOpacityKey] = backgroundOpacity;
+    if (backgroundOpacity != null) next[backgroundOpacityKey] = backgroundOpacity;
     return next;
   }
 
@@ -277,19 +213,16 @@ class ConversationPromptSettings {
     if (raw.trim().isEmpty) return raw;
     final lineRe = RegExp(r'^我的?(.{1,12}?)(?:是|为)(.+)$');
     final hasColon = RegExp(r'[：:]');
-    return raw
-        .split('\n')
-        .map((line) {
-          final t = line.trim();
-          if (t.isEmpty || t.contains(hasColon)) return line;
-          final m = lineRe.firstMatch(t);
-          if (m == null) return line;
-          final field = m.group(1)!.trim();
-          final value = m.group(2)!.trim();
-          if (field.isEmpty || value.isEmpty) return line;
-          return '$field：$value';
-        })
-        .join('\n');
+    return raw.split('\n').map((line) {
+      final t = line.trim();
+      if (t.isEmpty || t.contains(hasColon)) return line;
+      final m = lineRe.firstMatch(t);
+      if (m == null) return line;
+      final field = m.group(1)!.trim();
+      final value = m.group(2)!.trim();
+      if (field.isEmpty || value.isEmpty) return line;
+      return '$field：$value';
+    }).join('\n');
   }
 
   /// 从原始正文里提取被一对隐藏标记包住的内容。缺失/未闭合/空都返回 null。
@@ -312,92 +245,26 @@ class ConversationPromptSettings {
       _extractBetween(raw, settingRewriteBegin, settingRewriteEnd);
 
   /// 简星 v1.5.2：提取"窗口记忆概要"。
-  /// v1.28.1：除了原来的两段式文本档案，也接受模型自创的 JSON 档案块
-  /// （`{"version":1,"updates":[...]}` 那种）。不接受的话，模型一吐 JSON
-  /// 这轮记忆就白写、水位还往前推，用户看到的就是"记忆不再更新"。
+  ///
+  /// 简星修正：思考链里经常字面提到 `<<JXMEM>>`（"在最末尾附上 <<JXMEM>> 档案"），
+  /// 旧实现从第一个匹配开始截，起点落在思考里、终点是正文后的真闭合，
+  /// 取出来一大段混着思考与正文的文本，真档案反而进不了窗口记忆。
+  /// 现在跳过思考/规划区里的字面提及，只认正文之后的真标记。
   static String? extractWindowMemory(String raw) {
-    final strict = _extractBetween(raw, windowMemoryBegin, windowMemoryEnd);
-    if (strict != null) return strict;
-    return _extractJsonArchive(raw);
-  }
-
-  static const _archiveJsonKeys = <String>[
-    'updates',
-    'version',
-    'characters',
-    'relationships',
-    'entries',
-  ];
-
-  /// 找 `<<JXMEM>>` 后面紧跟的那个 JSON 对象（允许中间有一句引导语）。
-  /// 只跳过思考链里的字面提及；能不能用由 jsonDecode 说了算。
-  static String? _extractJsonArchive(String raw) {
     var from = 0;
     while (true) {
-      final at = _findRawBegin(raw, windowMemoryBegin, from);
-      if (at < 0) return null;
-      final bodyStart = at + windowMemoryBegin.length;
-      final limit = bodyStart + 200 < raw.length
-          ? bodyStart + 200
-          : raw.length;
-      final open = raw.indexOf('{', bodyStart);
-      if (open >= 0 && open < limit) {
-        final close = _matchBrace(raw, open);
-        if (close > open) {
-          final body = raw.substring(open, close + 1);
-          try {
-            final decoded = jsonDecode(body);
-            if (decoded is Map &&
-                decoded.keys.any(
-                  (k) => _archiveJsonKeys.contains(k.toString()),
-                )) {
-              return body;
-            }
-          } catch (_) {}
-        }
+      final start = raw.indexOf(windowMemoryBegin, from);
+      if (start < 0) return null;
+      if (!_insideThinkingAt(raw, start, scanFrom: 0)) {
+        final end = raw.indexOf(
+          windowMemoryEnd,
+          start + windowMemoryBegin.length,
+        );
+        if (end < 0) return null;
+        return raw.substring(start + windowMemoryBegin.length, end);
       }
-      from = bodyStart;
+      from = start + windowMemoryBegin.length;
     }
-  }
-
-  static int _findRawBegin(String text, String begin, int from) {
-    var cursor = from;
-    while (true) {
-      final found = text.indexOf(begin, cursor);
-      if (found < 0) return -1;
-      if (!_insideThinkingAt(text, found, scanFrom: 0)) return found;
-      cursor = found + begin.length;
-    }
-  }
-
-  /// 从 `{` 开始做括号配对，跳过字符串里的花括号。
-  static int _matchBrace(String text, int open) {
-    var depth = 0;
-    var inString = false;
-    var escaped = false;
-    for (var i = open; i < text.length; i++) {
-      final c = text[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (c == r'\') {
-          escaped = true;
-        } else if (c == '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (c == '"') {
-        inString = true;
-      } else if (c == '{') {
-        depth++;
-      } else if (c == '}') {
-        depth--;
-        if (depth == 0) return i;
-        if (depth < 0) return -1;
-      }
-    }
-    return -1;
   }
 
   /// 档案正文的固定小标题。只要标记后的内容里"出现"这些标题就认定为档案块，
@@ -405,7 +272,11 @@ class ConversationPromptSettings {
   /// 简星 v1.17.7：从 startsWith 收紧判断改为 contains——模型常在标记与标题
   /// 之间多写一句"好的，这是档案："，只认开头会让整份档案漏进正文，
   /// 违反"窗口记忆绝不能出现在正文"的硬要求。
-  static const _archiveHeads = <String>['【人物与关系】', '【关键事实】', '【待整理素材】'];
+  static const _archiveHeads = <String>[
+    '【人物与关系】',
+    '【关键事实】',
+    '【待整理素材】',
+  ];
 
   static bool _looksLikeArchiveBody(String rest) {
     for (final head in _archiveHeads) {
@@ -427,7 +298,11 @@ class ConversationPromptSettings {
   /// 并且要求标题出现在下一个 <<JXMEM>> 之前——双保险。
   /// 只对 JXMEM 生效：JXCFG 设定块允许很长，保持原行为不误伤。
   static const _archiveProximity = 300;
-  static bool _plausibleHiddenBegin(String text, int position, String begin) {
+  static bool _plausibleHiddenBegin(
+    String text,
+    int position,
+    String begin,
+  ) {
     if (begin != windowMemoryBegin) return true;
     final after = position + begin.length;
     final limit = after + _archiveProximity < text.length
@@ -551,9 +426,7 @@ class ConversationPromptSettings {
       final rest = text.substring(bodyStart);
       final isArchive =
           begin == windowMemoryBegin && _looksLikeArchiveBody(rest);
-      return isArchive
-          ? text.substring(0, start)
-          : text.substring(0, start) + rest;
+      return isArchive ? text.substring(0, start) : text.substring(0, start) + rest;
     }
     // 流式闪烁保护：标记刚吐完、档案小标题还没到时（此时 _findHiddenBegin
     // 因「不像档案」返回 -1），藏掉末尾完整的或半个标记，等标题到了再一起剥。
@@ -566,133 +439,9 @@ class ConversationPromptSettings {
     return text;
   }
 
-  /// 简星 v1.28：模型偶尔把窗口记忆吐成 JSON 补丁
-  /// （{"version":1,"updates":[{"op":"replace","path":"/characters/xxx/Summary",...}]}）。
-  /// 这种块不符合两段式档案判据，旧逻辑既不提取也不隐藏，整段留在气泡里。
-  /// 这里只做一件事：**消息开头或结尾**的「标记 + 合法 JSON + 记忆字段」整段藏掉；
-  /// 正文中段一律不碰、也不写记忆。判据是 JSON 真能解析且含记忆字段，不靠"看着像"。
-  static const _jsonMemoryKeys = <String>[
-    'updates',
-    'version',
-    'characters',
-    'relationships',
-  ];
-
-  static bool _looksLikeJsonMemoryPayload(String payload) {
-    try {
-      final decoded = jsonDecode(payload);
-      if (decoded is Map) {
-        for (final key in _jsonMemoryKeys) {
-          if (decoded.containsKey(key)) return true;
-        }
-      }
-      return false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// 从 [from] 起最多看 120 字，找 JSON 对象的起始 `{`。
-  /// 允许标记与 JSON 之间有一句很短的引导语（如"以下是档案："）。
-  static int _findJsonObjectStart(String text, int from) {
-    final limit = from + 120 < text.length ? from + 120 : text.length;
-    final window = text.substring(from, limit);
-    if (window.contains('```')) return -1;
-    final at = window.indexOf('{');
-    if (at < 0) return -1;
-    return from + at;
-  }
-
-  /// 从 [start] 的 `{` 起做括号配对（跳过字符串与转义），返回闭合 `}` 的位置。
-  static int _jsonObjectEnd(String text, int start) {
-    var depth = 0;
-    var inString = false;
-    var escaped = false;
-    for (var i = start; i < text.length; i++) {
-      final ch = text.codeUnitAt(i);
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (ch == 0x5C) {
-          escaped = true;
-        } else if (ch == 0x22) {
-          inString = false;
-        }
-        continue;
-      }
-      if (ch == 0x22) {
-        inString = true;
-      } else if (ch == 0x7B) {
-        depth++;
-      } else if (ch == 0x7D) {
-        depth--;
-        if (depth == 0) return i;
-        if (depth < 0) return -1;
-      }
-    }
-    return -1;
-  }
-
-  static String _stripOneJsonMemoryBlock(String text) {
-    var searchFrom = 0;
-    while (true) {
-      final at = text.indexOf(windowMemoryBegin, searchFrom);
-      if (at < 0) return text;
-      final afterMark = at + windowMemoryBegin.length;
-      final brace = _findJsonObjectStart(text, afterMark);
-      if (brace < 0) {
-        searchFrom = afterMark;
-        continue;
-      }
-      final end = _jsonObjectEnd(text, brace);
-      if (end < 0) {
-        searchFrom = afterMark;
-        continue;
-      }
-      final payload = text.substring(brace, end + 1);
-      if (!_looksLikeJsonMemoryPayload(payload)) {
-        searchFrom = afterMark;
-        continue;
-      }
-      final head = text.substring(0, at).trim().isEmpty;
-      final tailStart = end + 1;
-      // JSON 后面若紧跟闭合标记（写对的 <</JXMEM>>，或写错的 <<JXMEM>>），一起吞掉。
-      final restAfter = text.substring(tailStart);
-      final trimmed = restAfter.trimLeft();
-      var consumed = restAfter.length - trimmed.length;
-      for (final mark in <String>[windowMemoryEnd, windowMemoryBegin]) {
-        if (trimmed.startsWith(mark)) {
-          consumed += mark.length;
-          break;
-        }
-      }
-      final isTail = text.substring(tailStart + consumed).trim().isEmpty;
-      // 既不在开头也不在结尾 → 当成正文里的普通提及，原样保留。
-      if (!head && !isTail) {
-        searchFrom = afterMark;
-        continue;
-      }
-      final before = text.substring(0, at);
-      final after = text.substring(tailStart + consumed);
-      if (head && isTail) return '';
-      return head ? after.trimLeft() : before.trimRight();
-    }
-  }
-
-  static String _stripJsonMemoryBlocks(String text) {
-    var result = text;
-    for (var i = 0; i < 4; i++) {
-      final next = _stripOneJsonMemoryBlock(result);
-      if (next == result) return next;
-      result = next;
-    }
-    return result;
-  }
-
   /// 简星 v1.5.2：一次性剥掉设定整理 + 窗口记忆两种隐藏标记。
   static String stripHiddenBlocks(String text) {
-    var out = _stripJsonMemoryBlocks(text);
-    out = _stripBetween(out, settingRewriteBegin, settingRewriteEnd);
+    var out = _stripBetween(text, settingRewriteBegin, settingRewriteEnd);
     out = _stripBetween(out, windowMemoryBegin, windowMemoryEnd);
     return out;
   }
@@ -719,7 +468,8 @@ class ConversationPromptSettings {
     final m = tail.firstMatch(s);
     if (m != null && m.start > 0) {
       final candidate = s.substring(0, m.start).trim();
-      if (candidate.length >= 2 && !RegExp(r'[是为]$').hasMatch(candidate)) {
+      if (candidate.length >= 2 &&
+          !RegExp(r'[是为]$').hasMatch(candidate)) {
         // 剥掉辱骂词后，去掉句尾悬空的语气「的」（如「性格是xx的你个傻逼」→「性格是xx」）。
         s = candidate.replaceFirst(RegExp(r'的$'), '').trim();
         if (s.isEmpty) s = candidate;
@@ -733,12 +483,9 @@ class ConversationPromptSettings {
   /// 保留全部设定原意，不新增、不删减、不合并语义；已带冒号的整段设定原样保留。
   static String normalizeUserSettingLocal(String raw) {
     if (raw.trim().isEmpty) return raw;
-    final adapted = raw
-        .split('\n')
-        .map((line) {
-          return _adaptUserSetting(cleanEmotionalSetting(line));
-        })
-        .join('\n');
+    final adapted = raw.split('\n').map((line) {
+      return _adaptUserSetting(cleanEmotionalSetting(line));
+    }).join('\n');
     final seen = <String>{};
     final kept = <String>[];
     for (final line in adapted.split('\n')) {
@@ -802,6 +549,7 @@ class ConversationPromptSettings {
   }
 }
 
+
 /// 简星 v8：当前会话的会话级背景覆盖，由 HomePage 在构建时写入，背景层读取。
 class ConversationBackgroundOverride {
   static String? imagePath;
@@ -810,7 +558,6 @@ class ConversationBackgroundOverride {
     imagePath = path;
     opacity = op;
   }
-
   static void clear() {
     imagePath = null;
     opacity = null;
