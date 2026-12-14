@@ -3028,7 +3028,11 @@ class ChatActions {
   /// 简星：模型偶尔会卡进复读循环，正文里同一小句连刷十几次。
   /// 只盯最近一段正文，连续十次就停；已经输出的正文一个字不改。
   final Map<String, String> _repeatTails = {};
-  static final RegExp _repeatPattern = RegExp(r'([^\n]{4,40}?)\1{9,}$');
+  /// 行内复读：同一小句连着刷（单元可带分隔空格）。
+  static final RegExp _repeatInline = RegExp(r'([^\n]{4,40})\1{9,}');
+
+  /// 列表/表格复读：整行重复，行与行之间是换行。
+  static final RegExp _repeatLine = RegExp(r'([^\n]{4,40})\n(?:\1\n){9,}');
 
   bool _noteRepeatTail(String messageId, String text) {
     final merged = (_repeatTails[messageId] ?? '') + text;
@@ -3037,13 +3041,23 @@ class ChatActions {
         : merged;
     _repeatTails[messageId] = tail;
     if (tail.length < 60) return false;
-    final match = _repeatPattern.firstMatch(tail.trimRight());
-    if (match == null) return false;
-    // 同一个字刷屏（哈哈哈哈…、呜呜呜…）属于正常情绪表达，不算复读。
-    final unit = match.group(1) ?? '';
-    if (unit.runes.toSet().length < 2) return false;
+    if (!_looksRepeating(tail)) return false;
     _repeatTails.remove(messageId);
     return true;
+  }
+
+  bool _looksRepeating(String tail) {
+    for (final pattern in [_repeatInline, _repeatLine]) {
+      for (final match in pattern.allMatches(tail)) {
+        // 只认刷到末尾的；正文中段偶尔重复一句不打断。
+        if (match.end < tail.length - 40) continue;
+        // 同一个字刷屏（哈哈哈哈…、呜呜呜…）属于正常情绪表达，不算复读。
+        final unit = match.group(1) ?? '';
+        if (unit.runes.toSet().length < 2) continue;
+        return true;
+      }
+    }
+    return false;
   }
 
   void _checkRepeatAndStop(stream_ctrl.StreamingState state, String text) {
