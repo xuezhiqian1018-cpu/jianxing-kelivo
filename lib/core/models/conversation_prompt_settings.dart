@@ -57,6 +57,9 @@ class ConversationPromptSettings {
   /// 简星 v1.15：草稿对应的那条 assistant 消息 id，用来确认它是否仍在选中版本里
   /// （没被重roll）。落库正文会剥掉 JXMEM，所以靠消息 id 确认、档案全文存草稿。
   static const windowMemoryDraftMsgKey = 'jianxing.windowMemoryDraftMsg';
+
+  /// 草稿对应那一轮的正文开头，用来在消息 id 变化时再确认一次。
+  static const windowMemoryDraftPrintKey = 'jianxing.windowMemoryDraftPrint';
   /// 窗口记忆概要的隐藏标记，模型附在正文末尾，界面显示层整段吞掉。
   static const windowMemoryBegin = '<<JXMEM>>';
   static const windowMemoryEnd = '<</JXMEM>>';
