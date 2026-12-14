@@ -3447,27 +3447,38 @@ class ChatActions {
 
       if (hasWindowMemPending) {
         // 第一段：本轮吐的档案全文 + 来源消息id 存草稿，不写档案、不推进水位。
-        final draft = ConversationPromptSettings.extractWindowMemory(
-          state.fullContentRaw,
-        );
-        await chatService.updateConversationExtras(conversationId, (extras) {
-          final next = Map<String, dynamic>.from(extras);
-          next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+        // 模型这轮没吐档案时保留 pending，下一轮继续要，不白等六轮。
+        String? draft;
+        var cleaned = '';
+        try {
+          draft = ConversationPromptSettings.extractWindowMemory(
+            state.fullContentRaw,
+          );
           if (draft != null && draft.trim().isNotEmpty) {
-            final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
-            if (cleaned.isNotEmpty) {
-              next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
-              next[ConversationPromptSettings.windowMemoryDraftMsgKey] =
-                  state.messageId;
-              final visible = ConversationPromptSettings.stripHiddenBlocks(
-                state.fullContentRaw,
-              ).trim();
-              next[ConversationPromptSettings.windowMemoryDraftPrintKey] =
-                  visible.length > 40 ? visible.substring(0, 40) : visible;
-            }
+            cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
           }
-          return next;
-        });
+        } catch (_) {}
+        try {
+          diag_log.RequestLogger.logLine(
+            '[JX-MEM] consume draftLen=${draft?.length ?? -1} '
+            'cleanedLen=${cleaned.length}',
+          );
+        } catch (_) {}
+        if (cleaned.isNotEmpty) {
+          await chatService.updateConversationExtras(conversationId, (extras) {
+            final next = Map<String, dynamic>.from(extras);
+            next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+            next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
+            next[ConversationPromptSettings.windowMemoryDraftMsgKey] =
+                state.messageId;
+            final visible = ConversationPromptSettings.stripHiddenBlocks(
+              state.fullContentRaw,
+            ).trim();
+            next[ConversationPromptSettings.windowMemoryDraftPrintKey] =
+                visible.length > 40 ? visible.substring(0, 40) : visible;
+            return next;
+          });
+        }
       } else if (hasDraft) {
         // 第二段：确认草稿对应的消息是否仍在选中版本的历史里（没被重roll）。
         final draftMsgId = currentConv?.extras[
