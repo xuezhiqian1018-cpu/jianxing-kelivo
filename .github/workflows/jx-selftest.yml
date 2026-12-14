@@ -21,4 +21,5 @@ jobs:
             test/jx_selfcheck_parse_test.dart \
             test/jx_selfcheck_repeat_test.dart \
             test/jx_selfcheck_bsdiff_test.dart \
-            test/jx_selfcheck_version_test.dart
+            test/jx_selfcheck_version_test.dart \
+            test/jx_selfcheck_window_memory_test.dart
