@@ -275,6 +275,22 @@ class ConversationPromptSettings {
   /// 简星 v1.17.7：从 startsWith 收紧判断改为 contains——模型常在标记与标题
   /// 之间多写一句"好的，这是档案："，只认开头会让整份档案漏进正文，
   /// 违反"窗口记忆绝不能出现在正文"的硬要求。
+  /// 上一版窗口记忆注入块（真实请求每轮带上，模型据此"只增不减"）。
+  static const windowMemoryPreviousHead =
+      '【人物关系档案｜上一版，请在此基础上更新，不要推倒重写】';
+  static const windowMemoryPreviousTail =
+      '（这是到目前为止已经记下的人物关系和关键事实。若本轮被要求更新档案，'
+      '请在这份内容上合并新增的人物、关系和已成立的事实，重复的合并、过时的删掉，'
+      '不要另起炉灶、也不要丢掉已经攒下的内容。）';
+
+  /// 组装上一版注入块；summary 为空返回 null。
+  /// 内容里的空行压成单换行，保证整块里不出现 `\n\n`（否则会打乱后置指令的段落分类）。
+  static String? buildWindowMemoryInjection(String? summary) {
+    final body = (summary ?? '').replaceAll(RegExp(r'\n{2,}'), '\n').trim();
+    if (body.isEmpty) return null;
+    return '$windowMemoryPreviousHead\n$body\n$windowMemoryPreviousTail';
+  }
+
   static const _archiveHeads = <String>[
     '【人物与关系】',
     '【关键事实】',
