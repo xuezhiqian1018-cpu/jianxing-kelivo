@@ -3028,7 +3028,7 @@ class ChatActions {
   /// 简星：模型偶尔会卡进复读循环，正文里同一小句连刷十几次。
   /// 只盯最近一段正文，连续十次就停；已经输出的正文一个字不改。
   final Map<String, String> _repeatTails = {};
-  static final RegExp _repeatPattern = RegExp(r'([^\n]{2,40}?)\1{9,}$');
+  static final RegExp _repeatPattern = RegExp(r'([^\n]{4,40}?)\1{9,}$');
 
   bool _noteRepeatTail(String messageId, String text) {
     final merged = (_repeatTails[messageId] ?? '') + text;
@@ -3037,7 +3037,11 @@ class ChatActions {
         : merged;
     _repeatTails[messageId] = tail;
     if (tail.length < 60) return false;
-    if (_repeatPattern.firstMatch(tail) == null) return false;
+    final match = _repeatPattern.firstMatch(tail);
+    if (match == null) return false;
+    // 同一个字刷屏（哈哈哈哈…、呜呜呜…）属于正常情绪表达，不算复读。
+    final unit = match.group(1) ?? '';
+    if (unit.runes.toSet().length < 2) return false;
     _repeatTails.remove(messageId);
     return true;
   }
