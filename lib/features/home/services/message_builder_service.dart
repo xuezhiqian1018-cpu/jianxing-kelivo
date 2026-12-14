@@ -6,15 +6,11 @@ import '../../intelligent_ui/host/ui_user_context_parts.dart';
 import '../../intelligent_ui/models/ui_context_attachment.dart';
 import '../../../utils/utf16_safe_cut.dart';
 import '../../chat/utils/thinking_tag_parser.dart';
-
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
-
 import 'dart:convert';
-
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
-
 import '../../../core/database/chat_database_repository.dart';
 import '../../../core/models/assistant.dart';
 import '../../../core/models/chat_input_data.dart';
@@ -305,9 +301,8 @@ class MessageBuilderService {
         '【人物关系档案｜上一版，请在此基础上更新，不要推倒重写】\n'
         '${conversation!.summary}\n'
         '（这是到目前为止已经记下的人物关系和关键事实。若本轮被要求更新档案，'
-        '请在这份内容上「只增不减」地合并：原有每一条都要留着，只补充新增的人物、'
-        '关系和已成立的事实，写错的地方改正；确被推翻的写成「（已作废：原因）」'
-        '保留原地，不要删行、不要合并掉细节、不要另起炉灶。）',
+        '请在这份内容上合并新增的人物、关系和已成立的事实，重复的合并、过时的删掉，'
+        '不要另起炉灶、也不要丢掉已经攒下的内容。）',
         source: ContextSource.systemPrompt,
       );
     }
@@ -751,8 +746,7 @@ class MessageBuilderService {
     var keptReasoning = 0;
     for (var i = out.length - 1; i >= 0; i--) {
       if (out[i]['role'] != 'assistant') continue;
-      final hasReasoning =
-          out[i].containsKey('reasoning_content') ||
+      final hasReasoning = out[i].containsKey('reasoning_content') ||
           out[i].containsKey('reasoning_details');
       if (!hasReasoning) continue;
       keptReasoning++;
@@ -2122,8 +2116,7 @@ class MessageBuilderService {
     if (raw is! String || raw.isEmpty) return const <Map<String, dynamic>>[];
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>)
-        return const <Map<String, dynamic>>[];
+      if (decoded is! Map<String, dynamic>) return const <Map<String, dynamic>>[];
       final prompts = decoded['prompts'];
       if (prompts is! List) return const <Map<String, dynamic>>[];
       final out = <Map<String, dynamic>>[];
@@ -2181,8 +2174,7 @@ class MessageBuilderService {
     }
     // 简星 v1.6.0：本轮新写的【】设定，额外当"本轮必须遵守的指令"发一次，
     // 防止模型把刚刚补充的设定当成普通背景而忽略。用完即清，不沿用、不累积。
-    final activeSetting =
-        conversation?.extras[ConversationPromptSettings.activeSettingKey];
+    final activeSetting = conversation?.extras[ConversationPromptSettings.activeSettingKey];
     if (activeSetting is String && activeSetting.trim().isNotEmpty) {
       extraInstructions.add(
         '【本轮新增设定｜必须遵守】\n${activeSetting.trim()}\n'
@@ -2214,20 +2206,9 @@ class MessageBuilderService {
         '① 只写上面两块，不要写场景描写、环境气氛，也不要写"当前进展／接下来"。\n'
         '② {{user}} 是用户本人，{{char}} 才是你扮演的角色；谁做的事就归到谁头上，'
         '绝不要把 {{user}} 写成 {{char}} 或写成"扮演者／角色"，避免身份写反。\n'
-        '③ 在前面给你的上一版档案基础上「只增不减」：上一版里的每一条人物、每一条事实'
-        '都必须原样留着，你只允许补充新内容、修正写错的地方、把新出现的人物和关系并进去；'
-        '不许推倒重写，不许把几条合并成一条，不许把写细的细节概括成一句。'
-        '确实被剧情推翻或作废的，改写成「（已作废：原因）」保留在原地，绝对不许直接删行、删条目。\n'
-        '④ 长度是硬性要求：这份档案的字数不得少于上一版，条目数也不得少于上一版。'
-        '每个人物写 2–4 行（名字／身份／性格／对谁是什么态度），关键事实连续编号、'
-        '一条一件事、不合并同类事件。宁可写长，不许写短；上一版有二十条，这一版就不能只剩八条。\n'
-        '⑤ 档案必须是纯中文文字：绝对不要输出 JSON、代码块、字段名，也不要出现'
-        'version／updates／path 这类程序化内容；就算别处的格式看起来像 JSON，也一律丢掉，'
-        '只按上面两块写中文。\n'
-        '⑥ 本轮回复的最末尾只允许出现上面那对标记包起来的档案这一样东西：'
-        '不许再输出任何 JSON、suggested_questions、追问建议、英文说明、'
-        '自我检查、结束符（如 stop]]>、</s>）或工具调用残留；'
-        '档案的闭合标记写完后立刻停笔，不要总结、不要提问、不要解释。\n'
+        '③ 在前面给你的上一版档案基础上累积更新：新出现的人物、关系、事实并进去，'
+        '重复的合并成一条，过时或被推翻的删掉；不要推倒重写，也不要丢掉之前攒下的内容。\n'
+        '④ 内容写足写全，不要只写一两句，让人只看这份档案就能认清所有人物的身份和彼此关系。\n'
         '把这份档案原样包在下面这对标记之间输出'
         '（这对标记和其中的内容都只供程序读取，切勿在正文或对白里出现、朗读或提及）：\n'
         '${ConversationPromptSettings.windowMemoryBegin}\n'
@@ -2235,6 +2216,21 @@ class MessageBuilderService {
         '${ConversationPromptSettings.windowMemoryEnd}',
       );
       extraKinds.add('windowMemoryTask');
+    }
+    // 简星：上一版档案在真实请求里也要注入。
+    // 此前只在 buildDetachedTextContext（定时任务路径）注入，聊天请求没带，
+    // 模型看不到旧档案只能重写，写回就把旧记忆覆盖了。
+    final prevWindowMem =
+        (conversation?.summary ?? '').replaceAll(RegExp(r'\n{2,}'), '\n').trim();
+    if (prevWindowMem.isNotEmpty) {
+      extraInstructions.add(
+        '【人物关系档案｜上一版，请在此基础上更新，不要推倒重写】\n'
+        '$prevWindowMem\n'
+        '（这是到目前为止已经记下的人物关系和关键事实。若本轮被要求更新档案，'
+        '请在这份内容上合并新增的人物、关系和已成立的事实，重复的合并、过时的删掉，'
+        '不要另起炉灶、也不要丢掉已经攒下的内容。）',
+      );
+      extraKinds.add('windowMemory');
     }
     // 简星：历史括号指令只让模型看到「用户提过什么」，明确标注仅供参考，
     // 不作为本轮必须遵守的命令，避免旧指令束缚当前剧情。
@@ -2252,7 +2248,9 @@ class MessageBuilderService {
     // 简星：本轮生效指令——只认当前消息写的，没写就为空、不沿用上一轮，必须遵守。
     final activeInstruction = convSettings.activeInstruction.trim();
     if (activeInstruction.isNotEmpty) {
-      extraInstructions.add('【本轮生效指令｜必须遵守】\n$activeInstruction');
+      extraInstructions.add(
+        '【本轮生效指令｜必须遵守】\n$activeInstruction',
+      );
       extraKinds.add('activeInstruction');
     }
     // 简星：排版引导（用户在设置页可编辑），教模型按格式输出对话/拟声/旁白。
@@ -2268,10 +2266,9 @@ class MessageBuilderService {
     if (extraInstructions.isNotEmpty) {
       // 后置指令块：用户设定 / 本轮指令 / 排版引导等，原样注入，
       // 不夹带任何额外的执行规则，思考链格式完全交给预设和上一轮决定。
-      final extraJoined = extraInstructions.join('\n\n');
       _appendPostHistoryInstructions(
         apiMessages,
-        extraJoined,
+        extraInstructions.join('\n\n'),
         kinds: extraKinds,
       );
     }
@@ -2321,8 +2318,7 @@ class MessageBuilderService {
     // 与 system 分开，避免"示范发言"被当成系统规矩。
     // 与会话 system 正文同一道会话级手动开关：本窗口没开「启用本窗口系统提示」就不注入，
     // 保证预设不会自动生效，必须用户自己在每个窗口手动开启。
-    final preambleRaw =
-        conversation?.extras[ConversationPromptSettings.rolePreambleKey];
+    final preambleRaw = conversation?.extras[ConversationPromptSettings.rolePreambleKey];
     // 显式判空：让 Dart 流分析把 assistant 提升为非空（buildPlaceholders 需要非空 Assistant）。
     if (assistant != null &&
         convSettings.systemPromptEnabled &&
@@ -2371,8 +2367,7 @@ class MessageBuilderService {
               });
             }
             var insertAt = 0;
-            if (apiMessages.isNotEmpty &&
-                apiMessages.first['role'] == 'system') {
+            if (apiMessages.isNotEmpty && apiMessages.first['role'] == 'system') {
               insertAt = 1;
             }
             apiMessages.insertAll(insertAt, frames);
@@ -2384,8 +2379,7 @@ class MessageBuilderService {
     // 简星 v1.22：预设里「对话末尾」位置的板块，作为独立消息压到聊天历史之后。
     // 这是「自定义注入时机」的真正落点：离输出最近，近因效应最高。
     // 不夹带任何额外执行规则，格式完全交给预设正文，换任何预设都通用。
-    final postRaw =
-        conversation?.extras[ConversationPromptSettings.presetPostHistoryKey];
+    final postRaw = conversation?.extras[ConversationPromptSettings.presetPostHistoryKey];
     if (postRaw is String && postRaw.trim().isNotEmpty) {
       final marker = 'jianxing_preset_post_history';
       final alreadyThere = apiMessages.any(
@@ -2522,8 +2516,7 @@ class MessageBuilderService {
           // 不再读窗口记忆专用的 c.summary，两个功能彻底分开。
           final timestamp = c.updatedAt.toIso8601String().substring(0, 10);
           final title = c.title.trim();
-          final rawRecall =
-              c.extras[ConversationPromptSettings.recallSummaryExtrasKey];
+          final rawRecall = c.extras[ConversationPromptSettings.recallSummaryExtrasKey];
           final summary = (rawRecall is String ? rawRecall : '').trim();
           if (summary.isNotEmpty) {
             sb.writeln('  $timestamp: $title || $summary');
@@ -2878,7 +2871,10 @@ class MessageBuilderService {
             message,
             source: ContextSource.worldBook,
             length: (message['content'] ?? '').toString().length,
-            meta: {'position': position.toJson(), 'jxEntries': entries},
+            meta: {
+              'position': position.toJson(),
+              'jxEntries': entries,
+            },
           );
           result.add(message);
         }
