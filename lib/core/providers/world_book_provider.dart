@@ -64,6 +64,21 @@ class WorldBookProvider with ChangeNotifier {
         );
       });
 
+  Future<void> reorderGroup(String id, String targetId) =>
+      _serializeBookOperation(() async {
+        final groups = _grouping.names.entries.toList();
+        final from = groups.indexWhere((group) => group.key == id);
+        final to = groups.indexWhere((group) => group.key == targetId);
+        if (from < 0 || to < 0 || from == to) return;
+        groups.insert(to, groups.removeAt(from));
+        await _saveGrouping(
+          WorldBookGrouping(
+            names: Map.fromEntries(groups),
+            memberships: _grouping.memberships,
+          ),
+        );
+      });
+
   Future<void> deleteGroup(String id) => _serializeBookOperation(() async {
     if (!_grouping.names.containsKey(id)) return;
     await _saveGrouping(
@@ -241,29 +256,6 @@ class WorldBookProvider with ChangeNotifier {
         notifyListeners();
         await _store.save(_books);
       });
-
-  /// 简星：批量修改多个条目的注入位置 / 注入角色 / 优先级。
-  Future<void> setEntriesAttributes(
-    String bookId,
-    Set<String> entryIds, {
-    WorldBookInjectionPosition? position,
-    WorldBookInjectionRole? role,
-    int? priority,
-  }) => _serializeBookOperation(() async {
-    final index = _books.indexWhere((book) => book.id == bookId);
-    if (index < 0) return;
-    final next = applyWorldBookBatchAttributes(
-      _books[index],
-      entryIds,
-      position: position,
-      role: role,
-      priority: priority,
-    );
-    if (identical(next, _books[index])) return;
-    _books = List<WorldBook>.from(_books)..[index] = next;
-    notifyListeners();
-    await _store.save(_books);
-  });
 
   Future<void> clear() => _serializeBookOperation(() async {
     await _store.clear();
