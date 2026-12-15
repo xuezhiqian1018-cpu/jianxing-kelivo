@@ -3460,88 +3460,148 @@ class ChatActions {
         final next = Map<String, dynamic>.from(extras);
         next.remove(ConversationPromptSettings.settingRewritePendingKey);
         next.remove(ConversationPromptSettings.activeSettingKey);
-        next.remove(ConversationPromptSettings.windowMemoryPendingKey);
-        // 旧版草稿机制已停用：残留草稿一律作废，避免陈旧档案混进来。
-        next.remove(ConversationPromptSettings.windowMemoryDraftKey);
-        next.remove(ConversationPromptSettings.windowMemoryDraftMsgKey);
+        // 注：pending 与草稿由下面的两段式逻辑处理，这里不清。
         return next;
       });
 
+      // 简星：窗口记忆两段式（用户要求：等下一轮发消息确认后才写入）。
+      // 第一段（触发轮）：模型吐了档案 → 只存草稿，不写记忆、不动水位；
+      //   模型没吐则保留 pending，下一轮继续要。
+      // 第二段（下一轮）：确认草稿来源消息仍被选中（没被重roll/编辑/删除）
+      //   → 走塌缩守门 + 备份 + 写入 + 推进水位；确认失败 → 丢草稿。
       if (hasWindowMemPending) {
-        var memoryWritten = false;
-        var memoryCollapsed = false;
         final draft = ConversationPromptSettings.extractWindowMemory(
           state.fullContentRaw,
         );
         if (draft != null && draft.trim().isNotEmpty) {
           final cleaned = ConversationPromptSettings.cleanWindowMemory(draft);
-          // v1.29 塌缩守门：新档案比上一版缩水超过 35% 视为「越写越短」，
-          // 拒收并保留旧档案，本轮不推进水位、下一轮重写；连续两次仍塌缩才认。
-          final prevRawLen = (currentConv?.summary ?? '').trim().length;
-          final triesRaw = currentConv?.extras[
-              ConversationPromptSettings.windowMemoryCollapseTriesKey];
-          final collapseTries = triesRaw is int ? triesRaw : 0;
-          final collapsed = cleaned.isNotEmpty &&
-              prevRawLen >= 200 &&
-              collapseTries < 2 &&
-              cleaned.length < (prevRawLen * 0.65).round();
-          if (collapsed) memoryCollapsed = true;
-          if (cleaned.isNotEmpty && !collapsed) {
-            final count = await chatService.resolveTimelineGroupCount(
-              conversationId,
-            );
-            final prevSummary = currentConv?.summary ?? '';
-            final prevCount = currentConv
-                ?.extras[ConversationPromptSettings.windowMemoryLastCountKey];
+          if (cleaned.isNotEmpty) {
             await chatService.updateConversationExtras(conversationId, (
               extras,
             ) {
               final next = Map<String, dynamic>.from(extras);
-              next[ConversationPromptSettings.windowMemoryBackupSummaryKey] =
-                  prevSummary;
-              if (prevCount is int) {
-                next[ConversationPromptSettings.windowMemoryBackupCountKey] =
-                    prevCount;
-              } else {
-                next.remove(
-                  ConversationPromptSettings.windowMemoryBackupCountKey,
-                );
-              }
-              next[ConversationPromptSettings.windowMemoryBackupMsgKey] =
+              next.remove(ConversationPromptSettings.windowMemoryPendingKey);
+              next[ConversationPromptSettings.windowMemoryDraftKey] = cleaned;
+              next[ConversationPromptSettings.windowMemoryDraftMsgKey] =
                   state.messageId;
-              next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
-              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] = 0;
               return next;
             });
-            await chatService.updateConversationSummary(
-              conversationId,
-              cleaned,
-              count,
-            );
-            memoryWritten = true;
           }
         }
-        if (!memoryWritten) {
-          // v1.28.1：这轮没吐可用档案，把水位推到当前条数，等下一个 6 轮再来。
-          // 否则水位一直是旧的，每轮都会带记忆任务，白花 token。
-          final count = await chatService.resolveTimelineGroupCount(
-            conversationId,
-          );
-          await chatService.updateConversationExtras(conversationId, (extras) {
-            final next = Map<String, dynamic>.from(extras);
-            if (memoryCollapsed) {
-              // v1.29 塌缩拒收：不推进水位，下一轮立刻重写；最多连试两次。
-              final raw =
-                  next[ConversationPromptSettings.windowMemoryCollapseTriesKey];
-              final tries = raw is int ? raw : 0;
-              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] =
-                  tries + 1;
+      } else {
+        final draftMsgId = currentConv?.extras[
+            ConversationPromptSettings.windowMemoryDraftMsgKey];
+        final draftRaw = currentConv?.extras[
+            ConversationPromptSettings.windowMemoryDraftKey];
+        if (draftRaw is String && draftRaw.trim().isNotEmpty) {
+          var confirmed = false;
+          if (draftMsgId is String && draftMsgId.isNotEmpty) {
+            if (chatService.isTemporaryConversation(conversationId)) {
+              confirmed = true;
             } else {
-              next[ConversationPromptSettings.windowMemoryCollapseTriesKey] = 0;
-              next[ConversationPromptSettings.windowMemoryLastCountKey] = count;
+              final info = await chatService.getMessageVersionInfo(draftMsgId);
+              if (info != null) {
+                final selected = currentConv?.versionSelections[info.groupId];
+                confirmed = selected == null || selected == info.version;
+              }
             }
-            return next;
-          });
+          }
+          if (confirmed) {
+            final cleaned =
+                ConversationPromptSettings.cleanWindowMemory(draftRaw);
+            if (cleaned.isNotEmpty) {
+              // v1.29 塌缩守门：新档案比上一版缩水超过 35% 视为「越写越短」，
+              // 拒收并保留旧档案、不推进水位，置回 pending 下一轮重写；
+              // 连续两次仍塌缩才认。
+              final prevRawLen = (currentConv?.summary ?? '').trim().length;
+              final triesRaw = currentConv?.extras[
+                  ConversationPromptSettings.windowMemoryCollapseTriesKey];
+              final collapseTries = triesRaw is int ? triesRaw : 0;
+              final collapsed = prevRawLen >= 200 &&
+                  collapseTries < 2 &&
+                  cleaned.length < (prevRawLen * 0.65).round();
+              if (!collapsed) {
+                final count = await chatService.resolveTimelineGroupCount(
+                  conversationId,
+                );
+                final prevSummary = currentConv?.summary ?? '';
+                final prevCount = currentConv?.extras[
+                    ConversationPromptSettings.windowMemoryLastCountKey];
+                await chatService.updateConversationExtras(conversationId, (
+                  extras,
+                ) {
+                  final next = Map<String, dynamic>.from(extras);
+                  next[ConversationPromptSettings
+                          .windowMemoryBackupSummaryKey] =
+                      prevSummary;
+                  if (prevCount is int) {
+                    next[ConversationPromptSettings
+                            .windowMemoryBackupCountKey] =
+                        prevCount;
+                  } else {
+                    next.remove(
+                        ConversationPromptSettings
+                            .windowMemoryBackupCountKey,
+                    );
+                  }
+                  next[ConversationPromptSettings.windowMemoryBackupMsgKey] =
+                      draftMsgId;
+                  next[ConversationPromptSettings.windowMemoryLastCountKey] =
+                      count;
+                  next[ConversationPromptSettings
+                          .windowMemoryCollapseTriesKey] =
+                      0;
+                  next.remove(ConversationPromptSettings.windowMemoryDraftKey);
+                  next.remove(
+                      ConversationPromptSettings.windowMemoryDraftMsgKey);
+                  return next;
+                });
+                await chatService.updateConversationSummary(
+                  conversationId,
+                  cleaned,
+                  count,
+                );
+              } else {
+                await chatService.updateConversationExtras(conversationId, (
+                  extras,
+                ) {
+                  final next = Map<String, dynamic>.from(extras);
+                  final raw = next[ConversationPromptSettings
+                      .windowMemoryCollapseTriesKey];
+                  final tries = raw is int ? raw : 0;
+                  next[ConversationPromptSettings
+                          .windowMemoryCollapseTriesKey] =
+                      tries + 1;
+                  next[ConversationPromptSettings.windowMemoryPendingKey] =
+                      true;
+                  next.remove(ConversationPromptSettings.windowMemoryDraftKey);
+                  next.remove(
+                      ConversationPromptSettings.windowMemoryDraftMsgKey);
+                  return next;
+                });
+              }
+            } else {
+              await chatService.updateConversationExtras(conversationId, (
+                extras,
+              ) {
+                final next = Map<String, dynamic>.from(extras);
+                next.remove(ConversationPromptSettings.windowMemoryDraftKey);
+                next.remove(
+                    ConversationPromptSettings.windowMemoryDraftMsgKey);
+                return next;
+              });
+            }
+          } else {
+            // 确认失败：这条被重roll/编辑/删了 → 丢草稿，下一轮重新要
+            await chatService.updateConversationExtras(conversationId, (
+              extras,
+            ) {
+              final next = Map<String, dynamic>.from(extras);
+              next.remove(ConversationPromptSettings.windowMemoryDraftKey);
+              next.remove(ConversationPromptSettings.windowMemoryDraftMsgKey);
+              return next;
+            });
+          }
         }
       }
 
