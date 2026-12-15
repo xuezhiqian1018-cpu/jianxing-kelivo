@@ -257,6 +257,29 @@ class WorldBookProvider with ChangeNotifier {
         await _store.save(_books);
       });
 
+  /// 简星：批量修改多个条目的注入位置 / 注入角色 / 优先级。
+  Future<void> setEntriesAttributes(
+    String bookId,
+    Set<String> entryIds, {
+    WorldBookInjectionPosition? position,
+    WorldBookInjectionRole? role,
+    int? priority,
+  }) => _serializeBookOperation(() async {
+    final index = _books.indexWhere((book) => book.id == bookId);
+    if (index < 0) return;
+    final next = applyWorldBookBatchAttributes(
+      _books[index],
+      entryIds,
+      position: position,
+      role: role,
+      priority: priority,
+    );
+    if (identical(next, _books[index])) return;
+    _books = List<WorldBook>.from(_books)..[index] = next;
+    notifyListeners();
+    await _store.save(_books);
+  });
+
   Future<void> clear() => _serializeBookOperation(() async {
     await _store.clear();
     _books = const <WorldBook>[];
