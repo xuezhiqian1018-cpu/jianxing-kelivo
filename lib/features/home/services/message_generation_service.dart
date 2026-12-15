@@ -1290,8 +1290,11 @@ class MessageGenerationService {
           lastMemCount = 0;
           next[ConversationPromptSettings.windowMemoryLastCountKey] = 0;
         }
-        // v1.28：改回即时写入，不再有「草稿等下一轮」这一步，满6轮直接触发。
-        if (msgCountBefore - lastMemCount >= 6) {
+        // 简星：两段式 —— 上一轮已有待确认档案草稿时本轮只确认写入，
+        // 不再重复下发「更新档案」任务（否则草稿永远被覆盖、记忆写不进去）。
+        final hasPendingDraft =
+            extras[ConversationPromptSettings.windowMemoryDraftKey] != null;
+        if (msgCountBefore - lastMemCount >= 6 && !hasPendingDraft) {
           next[ConversationPromptSettings.windowMemoryPendingKey] = true;
         }
         // 简星：括号指令分成两份。
