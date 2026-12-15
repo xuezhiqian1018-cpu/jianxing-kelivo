@@ -2059,7 +2059,7 @@ class _WorldBookBatchEditSheetState extends State<_WorldBookBatchEditSheet> {
               child: Text.rich(
                 TextSpan(
                   children: [
-                    const TextSpan(
+                    TextSpan(
                       text: '批量修改',
                       style: TextStyle(
                         fontSize: 17,
