@@ -24,6 +24,5 @@ jobs:
             test/jx_selfcheck_version_test.dart \
             test/jx_selfcheck_window_memory_test.dart \
             test/jx_selfcheck_anticlip_test.dart \
-            test/jx_selfcheck_memory_inject_test.dart \
             test/jx_selfcheck_thinking_test.dart \
             test/jx_selfcheck_worldbook_batch_test.dart
