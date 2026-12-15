@@ -461,6 +461,46 @@ class _WorldBookSectionState extends State<_WorldBookSection> {
     });
   }
 
+  /// 简星：多选后批量改注入位置 / 注入角色 / 优先级。
+  Future<void> _batchEdit(Set<String> ids) async {
+    if (_busy || ids.isEmpty) return;
+    final patch = await showModalBottomSheet<
+        ({
+          WorldBookInjectionPosition? position,
+          WorldBookInjectionRole? role,
+          int? priority,
+        })>(
+      context: context,
+      backgroundColor: context.overlaySurface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => _WorldBookBatchEditSheet(count: ids.length),
+    );
+    if (patch == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<WorldBookProvider>().setEntriesAttributes(
+            widget.book.id,
+            ids,
+            position: patch.position,
+            role: patch.role,
+            priority: patch.priority,
+          );
+    } catch (_) {
+      // 保存失败保留选择，方便重试
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _selecting = false;
+      _selectedIds.clear();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -691,6 +731,7 @@ class _WorldBookSectionState extends State<_WorldBookSection> {
             }),
             onCopy: () => _transfer(copy: true, ids: selectedIds),
             onMove: () => _transfer(copy: false, ids: selectedIds),
+            onEdit: () => _batchEdit(selectedIds),
           ),
         ),
       );
@@ -1811,6 +1852,297 @@ class _WorldBookEntryEditSheetState extends State<_WorldBookEntryEditSheet> {
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+typedef _WorldBookBatchPatch = ({
+  WorldBookInjectionPosition? position,
+  WorldBookInjectionRole? role,
+  int? priority,
+});
+
+class _WorldBookBatchEditSheet extends StatefulWidget {
+  const _WorldBookBatchEditSheet({required this.count});
+
+  final int count;
+
+  @override
+  State<_WorldBookBatchEditSheet> createState() =>
+      _WorldBookBatchEditSheetState();
+}
+
+class _WorldBookBatchEditSheetState extends State<_WorldBookBatchEditSheet> {
+  WorldBookInjectionPosition? _position;
+  WorldBookInjectionRole? _role;
+  int? _priority;
+
+  String _positionLabel(AppLocalizations l10n, WorldBookInjectionPosition p) {
+    return switch (p) {
+      WorldBookInjectionPosition.beforeSystemPrompt =>
+        l10n.worldBookInjectionPositionBeforeSystemPrompt,
+      WorldBookInjectionPosition.afterSystemPrompt =>
+        l10n.worldBookInjectionPositionAfterSystemPrompt,
+      WorldBookInjectionPosition.topOfChat =>
+        l10n.worldBookInjectionPositionTopOfChat,
+      WorldBookInjectionPosition.bottomOfChat =>
+        l10n.worldBookInjectionPositionBottomOfChat,
+      WorldBookInjectionPosition.atDepth =>
+        l10n.worldBookInjectionPositionAtDepth,
+    };
+  }
+
+  String _roleLabel(AppLocalizations l10n, WorldBookInjectionRole r) {
+    return switch (r) {
+      WorldBookInjectionRole.user => l10n.worldBookInjectionRoleUser,
+      WorldBookInjectionRole.assistant => l10n.worldBookInjectionRoleAssistant,
+    };
+  }
+
+  Future<void> _pickPosition() async {
+    final l10n = AppLocalizations.of(context)!;
+    final picked = await _showOptions<WorldBookInjectionPosition>(
+      title: '注入位置',
+      values: WorldBookInjectionPosition.values,
+      current: _position,
+      labelOf: (p) => _positionLabel(l10n, p),
+    );
+    if (picked != null && mounted) setState(() => _position = picked);
+  }
+
+  Future<void> _pickRole() async {
+    final l10n = AppLocalizations.of(context)!;
+    final picked = await _showOptions<WorldBookInjectionRole>(
+      title: '注入角色',
+      values: WorldBookInjectionRole.values,
+      current: _role,
+      labelOf: (r) => _roleLabel(l10n, r),
+    );
+    if (picked != null && mounted) setState(() => _role = picked);
+  }
+
+  Future<void> _pickPriority() async {
+    final picked = await _showOptions<int>(
+      title: '优先级',
+      values: WorldBookPriority.tiers,
+      current: _priority,
+      labelOf: (v) => WorldBookPriority.label(v),
+    );
+    if (picked != null && mounted) setState(() => _priority = picked);
+  }
+
+  Future<T?> _showOptions<T>({
+    required String title,
+    required List<T> values,
+    required T? current,
+    required String Function(T) labelOf,
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      backgroundColor: context.overlaySurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: AppFontWeights.semibold,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+              for (final v in values)
+                IosCardPress(
+                  baseColor: Colors.transparent,
+                  borderRadius: BorderRadius.zero,
+                  pressedBlendStrength: 0,
+                  pressedScale: 1.0,
+                  haptics: false,
+                  onTap: () => Navigator.of(ctx).pop(v),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            labelOf(v),
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: AppFontWeights.semibold,
+                              color: cs.onSurface.withValues(alpha: 0.9),
+                            ),
+                          ),
+                        ),
+                        if (current == v)
+                          Icon(Lucide.Check, size: 18, color: cs.primary),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _row({
+    required String label,
+    required String value,
+    required bool set,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 52,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            children: [
+              Expanded(child: Text(label, style: const TextStyle(fontSize: 16))),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 15,
+                  color: set ? cs.onSurface : cs.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Lucide.ChevronRight,
+                  size: 17, color: cs.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final canSave = _position != null || _role != null || _priority != null;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom + 18,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(26, 10, 26, 12),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(
+                      text: '批量修改',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: AppFontWeights.semibold,
+                      ),
+                    ),
+                    TextSpan(
+                      text: '  ${widget.count} 条',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: cs.outlineVariant.withValues(alpha: 0.45),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  _row(
+                    label: '注入位置',
+                    value: _position == null
+                        ? '不变'
+                        : _positionLabel(l10n, _position!),
+                    set: _position != null,
+                    onTap: _pickPosition,
+                  ),
+                  Divider(height: 1, indent: 14, color: cs.outlineVariant.withValues(alpha: 0.4)),
+                  _row(
+                    label: '注入角色',
+                    value: _role == null ? '不变' : _roleLabel(l10n, _role!),
+                    set: _role != null,
+                    onTap: _pickRole,
+                  ),
+                  Divider(height: 1, indent: 14, color: cs.outlineVariant.withValues(alpha: 0.4)),
+                  _row(
+                    label: '优先级',
+                    value: _priority == null
+                        ? '不变'
+                        : WorldBookPriority.label(_priority!),
+                    set: _priority != null,
+                    onTap: _pickPriority,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _IosOutlineButton(
+                      label: '取消',
+                      onTap: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _IosFilledButton(
+                      label: '保存',
+                      enabled: canSave,
+                      onTap: () {
+                        if (!canSave) return;
+                        Navigator.of(context).pop((
+                          position: _position,
+                          role: _role,
+                          priority: _priority,
+                        ));
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
