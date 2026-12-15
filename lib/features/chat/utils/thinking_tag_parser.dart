@@ -63,7 +63,7 @@ final _legacyThinkOpenTagRe = RegExp(
 /// 这里只隐藏标签本身，标签之间的正文一个字都不动；未闭合/单独的闭合标签
 /// 一样隐藏，避免残留在正文末尾。
 final _packagingTagRe = RegExp(
-  r'</?(?:content|response|final|output|answer)(?:\s[^<>]{0,60})?>',
+  r'</?(?:content|response|final|output|answer|thinking|think|thought)(?:\s[^<>]{0,60})?>',
   caseSensitive: false,
 );
 
@@ -74,7 +74,54 @@ const _packagingTagNames = <String>[
   'final',
   'output',
   'answer',
+  'thinking',
+  'think',
+  'thought',
 ];
+
+/// 简星：位置是否在行内代码（`...`）或围栏代码块（```）里。
+/// 模型常在思考链里用反引号写 `<thinking>...</thinking>` 做格式说明，
+/// 这些字面标签不能被当成真标签切分正文（否则真思考块被提前闭合）。
+bool _insideCode(String text, int pos) {
+  if (pos <= 0 || text.isEmpty) return false;
+  final limit = pos > text.length ? text.length : pos;
+  var fence = 0;
+  var i = 0;
+  while (i < limit) {
+    if (text.codeUnitAt(i) == 0x60) {
+      var j = i;
+      while (j < text.length && text.codeUnitAt(j) == 0x60) {
+        j++;
+      }
+      if (j - i >= 3) fence++;
+      i = j;
+    } else {
+      i++;
+    }
+  }
+  if (fence.isOdd) return true;
+  final lineStart = text.lastIndexOf('\n', limit - 1) + 1;
+  var inline = 0;
+  var k = lineStart;
+  while (k < limit) {
+    if (text.codeUnitAt(k) == 0x60) {
+      var j = k;
+      while (j < text.length && text.codeUnitAt(j) == 0x60) {
+        j++;
+      }
+      inline++;
+      k = j;
+    } else {
+      k++;
+    }
+  }
+  return inline.isOdd;
+}
+
+final _bareThinkTagRe = RegExp(
+  r'</?(?:think|thinking|thought)>',
+  caseSensitive: false,
+);
 
 class ThinkingTagParser {
   /// Test hook: number of [parseLegacyInlineBlocks] executions.
@@ -100,6 +147,36 @@ class ThinkingTagParser {
     final thinkingTexts = <String>[];
     final hiddenRanges = <ThinkingTagHiddenRange>[];
     var cursor = 0;
+    // 简星：模型漏写 <thinking> 开标签、只写 </thinking> 闭合（Gemini 系常见）。
+    // 没有真开标签时，把闭合之前整段当思考段、标签藏掉，其后是正文。
+    final hasRealOpen = _legacyThinkOpenTagRe
+        .allMatches(input)
+        .any((m) => !_insideCode(input, m.start));
+    if (!hasRealOpen) {
+      final closes = _bareThinkTagRe
+          .allMatches(input)
+          .where((m) => !_insideCode(input, m.start))
+          .toList();
+      if (closes.isNotEmpty) {
+        final closeOnly = closes.first;
+        final head = input.substring(0, closeOnly.start);
+        final tail = input
+            .substring(closeOnly.end)
+            .replaceAll(_bareThinkTagRe, '');
+        return ThinkingTagParseRanges(
+          visibleContent: tail.trimLeft(),
+          thinkingTexts: head.trim().isEmpty ? const [] : [head.trim()],
+          hiddenRanges: <ThinkingTagHiddenRange>[
+            ThinkingTagHiddenRange(
+              start: 0,
+              end: closeOnly.end,
+              bodyStart: 0,
+              bodyEnd: closeOnly.start,
+            ),
+          ],
+        );
+      }
+    }
     // 简星 v1.18.2：正文优先锁。
     // 用户的思考链是写在正文里的 <thinking> 标签（reasoning_content 恒为 0），
     // 界面靠本解析器把 content 切成"思考段 / 正文段"。模型有时在正文写了
@@ -112,12 +189,20 @@ class ThinkingTagParser {
     var bodyStarted = false;
 
     while (cursor < input.length) {
-      final openMatch = _nextOutside(
+      var openMatch = _nextOutside(
         _legacyThinkOpenTagRe,
         input,
         cursor,
         protectedRanges,
       );
+      while (openMatch != null && _insideCode(input, openMatch.start)) {
+        openMatch = _nextOutside(
+          _legacyThinkOpenTagRe,
+          input,
+          openMatch.end,
+          protectedRanges,
+        );
+      }
       if (openMatch == null) {
         visible.write(input.substring(cursor));
         break;
@@ -138,12 +223,11 @@ class ThinkingTagParser {
       final openEnd = openMatch.end;
       final tagName = openMatch.group(1)?.toLowerCase();
       final closeTag = tagName == null ? '<channel|>' : '</$tagName>';
-      final closeMatch = _nextOutside(
-        RegExp(RegExp.escape(closeTag), caseSensitive: false),
-        input,
-        openEnd,
-        protectedRanges,
-      );
+      final closeRe = RegExp(RegExp.escape(closeTag), caseSensitive: false);
+      var closeMatch = _nextOutside(closeRe, input, openEnd, protectedRanges);
+      while (closeMatch != null && _insideCode(input, closeMatch.start)) {
+        closeMatch = _nextOutside(closeRe, input, closeMatch.end, protectedRanges);
+      }
       final closeStart = closeMatch?.start ?? -1;
 
       if (closeStart < 0) {
@@ -212,6 +296,7 @@ class ThinkingTagParser {
     if (!_packagingTagNames.any(lower.contains)) return const [];
     final out = <ThinkingTagHiddenRange>[];
     for (final m in _packagingTagRe.allMatches(input)) {
+      if (_insideCode(input, m.start)) continue;
       // 落在思考块内部的标签交给思考块一起隐藏，不重复登记。
       if (thinkRanges.any((r) => r.start <= m.start && m.start < r.end)) {
         continue;
