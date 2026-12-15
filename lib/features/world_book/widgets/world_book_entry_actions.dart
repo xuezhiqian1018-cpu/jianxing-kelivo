@@ -183,6 +183,7 @@ class WorldBookEntrySelectionBar extends StatelessWidget {
     required this.onCancel,
     required this.onCopy,
     required this.onMove,
+    this.onEdit,
     this.busy = false,
   });
 
@@ -193,6 +194,7 @@ class WorldBookEntrySelectionBar extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onCopy;
   final VoidCallback onMove;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -264,6 +266,12 @@ class WorldBookEntrySelectionBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
+              action(
+                name: 'edit',
+                label: '批量修改',
+                icon: Lucide.SlidersHorizontal,
+                onPressed: busy || selectedCount == 0 ? null : onEdit,
+              ),
               action(
                 name: 'copy',
                 label: l10n.worldBookCopyEntries,
