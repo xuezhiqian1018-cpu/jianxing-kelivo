@@ -1,5 +1,4 @@
 import '../../../core/services/tools/view_image_tool.dart';
-import 'package:Kelivo/core/services/network/request_logger.dart';
 import '../../../core/services/tools/generate_image_tool.dart';
 import '../../../core/models/native_compaction.dart';
 import '../../../core/models/compression_config.dart';
@@ -10,12 +9,17 @@ import '../../../core/models/context_operation.dart';
 import '../../../core/models/image_context.dart';
 import '../../../core/services/api/request_image_context.dart';
 import '../../intelligent_ui/host/ui_context_submission.dart';
+
 import 'package:Kelivo/core/providers/external_mounts_provider.dart';
+
 import 'dart:async';
 import 'dart:convert';
+
 import '../../../core/models/quote_ref.dart';
+
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
+
 import '../../../core/models/assistant.dart';
 import '../../../core/models/chat_input_data.dart';
 import '../../../core/models/chat_message.dart';
@@ -224,14 +228,17 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     List<dynamic>? entries,
   }) {
     if (text.trim().isEmpty) return;
-    final bucket = buckets.putIfAbsent(key, () => <String, dynamic>{
-      'source': key,
-      'label': labels[key] ?? key,
-      'role': role,
-      'tokens': 0,
-      'texts': <String>[],
-      'children': <Map<String, dynamic>>[],
-    });
+    final bucket = buckets.putIfAbsent(
+      key,
+      () => <String, dynamic>{
+        'source': key,
+        'label': labels[key] ?? key,
+        'role': role,
+        'tokens': 0,
+        'texts': <String>[],
+        'children': <Map<String, dynamic>>[],
+      },
+    );
     bucket['tokens'] = (bucket['tokens'] as int) + tokens;
     (bucket['texts'] as List<String>).add(text);
     final children = bucket['children'] as List<Map<String, dynamic>>;
@@ -248,7 +255,10 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
         if (name.isEmpty) continue;
         final length = (raw['length'] as num?)?.toInt() ?? 0;
         final prev = grouped[name];
-        grouped[name] = (length: (prev?.length ?? 0) + length, count: (prev?.count ?? 0) + 1);
+        grouped[name] = (
+          length: (prev?.length ?? 0) + length,
+          count: (prev?.count ?? 0) + 1,
+        );
         totalLength += length;
       }
       if (grouped.isNotEmpty) {
@@ -256,9 +266,7 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
           final share = totalLength > 0
               ? (tokens * entry.value.length / totalLength).round()
               : 0;
-          final suffix = key == 'worldBook'
-              ? '·${entry.value.count}条'
-              : '';
+          final suffix = key == 'worldBook' ? '·${entry.value.count}条' : '';
           final name = '${entry.key}$suffix';
           final short = name.length > 30 ? '${name.substring(0, 30)}…' : name;
           children.add(<String, dynamic>{
@@ -272,7 +280,10 @@ String buildContextBreakdownJson(List<Map<String, dynamic>> apiMessages) {
     }
 
     // 子项：参考面板展开后每行带 role 徽章 + 名称 + token 数。
-    final label = (childLabel ?? text.trim().split('\n').first).replaceAll('\n', ' ');
+    final label = (childLabel ?? text.trim().split('\n').first).replaceAll(
+      '\n',
+      ' ',
+    );
     final short = label.length > 24 ? '${label.substring(0, 24)}…' : label;
     children.add(<String, dynamic>{
       'label': short,
@@ -1097,8 +1108,8 @@ class MessageGenerationService {
     // 简星 v1.24：预设级正则（仅本预设生效）。从当前窗口 extras 的 presetJson
     // 读出 regexRules[]，按酒馆 applyOnPrompt + role 作用于最终发送内容。
     // 放在所有注入（系统/世界书/指令/尾部板块）完成之后，确保注入文本也被正则处理。
-    final presetRaw = currentConversation?.extras[
-        ConversationPromptSettings.presetJsonKey];
+    final presetRaw =
+        currentConversation?.extras[ConversationPromptSettings.presetJsonKey];
     if (presetRaw is String && presetRaw.isNotEmpty) {
       try {
         final presetMap = jsonDecode(presetRaw) as Map<String, dynamic>;
@@ -1231,7 +1242,9 @@ class MessageGenerationService {
     required String providerKey,
   }) async {
     // 简星：第一条消息（开场设定）整段原样发，不抠括号；之后才走括号解析。
-    final msgCountBefore = await chatService.resolveMessageCount(conversationId);
+    final msgCountBefore = await chatService.resolveTimelineGroupCount(
+      conversationId,
+    );
     final isFirstMessage = msgCountBefore <= 0;
     final bracketParsed = BracketInstructionParser.parse(
       input.text.trim(),
@@ -1267,20 +1280,18 @@ class MessageGenerationService {
         // 距上次窗口记忆刷新已满6轮 → 捎带刷新（独立，不依赖是否写设定）。
         final lastMemRaw =
             extras[ConversationPromptSettings.windowMemoryLastCountKey];
-        final lastMemCount = lastMemRaw is int
+        var lastMemCount = lastMemRaw is int
             ? lastMemRaw
             : (lastMemRaw is String ? int.tryParse(lastMemRaw) ?? 0 : 0);
-        // v1.14：若上一轮已有待确认的档案草稿，本轮只负责写入草稿，
-        // 不再重复下发「更新档案」任务，避免草稿永远被覆盖、档案写不进去。
-        final hasPendingDraft =
-            extras[ConversationPromptSettings.windowMemoryDraftKey] != null;
-        try {
-          RequestLogger.logLine(
-            '[JX-MEM] send msgCount=$msgCountBefore last=$lastMemCount '
-            'hasDraft=$hasPendingDraft',
-          );
-        } catch (_) {}
-        if (msgCountBefore - lastMemCount >= 6 && !hasPendingDraft) {
+        // v1.28.1：老会话的水位是按「版本行数」记的，比折叠条数大得多，
+        // 直接相减会得到负数，导致窗口记忆永远触发不了。发现水位比当前条数
+        // 还大，就判定是旧口径，清零重来（本轮立刻补一次）。
+        if (lastMemCount > msgCountBefore) {
+          lastMemCount = 0;
+          next[ConversationPromptSettings.windowMemoryLastCountKey] = 0;
+        }
+        // v1.28：改回即时写入，不再有「草稿等下一轮」这一步，满6轮直接触发。
+        if (msgCountBefore - lastMemCount >= 6) {
           next[ConversationPromptSettings.windowMemoryPendingKey] = true;
         }
         // 简星：括号指令分成两份。
@@ -1290,7 +1301,8 @@ class MessageGenerationService {
           bracketParsed.instruction,
         );
         if (mergedHistory.isNotEmpty) {
-          next[ConversationPromptSettings.bracketInstructionKey] = mergedHistory;
+          next[ConversationPromptSettings.bracketInstructionKey] =
+              mergedHistory;
         }
         // 2) 本轮生效指令：只认本轮写的；本轮没写就清空，不沿用上一轮。
         final effective = bracketParsed.instruction;
@@ -1459,12 +1471,7 @@ class MessageGenerationService {
     // 简星：把用户原始输入（含括号指令）另存一份隐藏 part，编辑时可还原完整原文。
     // UnknownPart 不进正文、不显示、不发给模型，仅用于「编辑用户发言」时回填。
     if (bracketEnabled && rawText != textToProcess) {
-      parts.add(
-        UnknownPart(
-          rawKind: originalInputPartKind,
-          payload: rawText,
-        ),
-      );
+      parts.add(UnknownPart(rawKind: originalInputPartKind, payload: rawText));
     }
     return parts;
   }
@@ -1585,7 +1592,8 @@ class MessageGenerationService {
     // 简星 v9：会话级酒馆采样参数（Top K / 三种惩罚）合并进请求体透传。
     Map<String, dynamic>? _extraBody;
     final _assistantBody = generationController.buildCustomBody(assistant);
-    final _samplerRaw = _conv?.extras[ConversationPromptSettings.samplerBodyKey];
+    final _samplerRaw =
+        _conv?.extras[ConversationPromptSettings.samplerBodyKey];
     Map<String, dynamic>? _samplerBody;
     if (_samplerRaw is String && _samplerRaw.isNotEmpty) {
       try {
@@ -1598,10 +1606,7 @@ class MessageGenerationService {
       } catch (_) {}
     }
     if (_assistantBody != null || _samplerBody != null) {
-      _extraBody = <String, dynamic>{
-        ...?_assistantBody,
-        ...?_samplerBody,
-      };
+      _extraBody = <String, dynamic>{...?_assistantBody, ...?_samplerBody};
     }
 
     return stream_ctrl.GenerationContext(
