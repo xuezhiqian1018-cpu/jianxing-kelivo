@@ -268,3 +268,41 @@ class WorldBook {
     );
   }
 }
+
+/// 批量修改世界书条目的注入位置 / 注入角色 / 优先级。
+/// 只改传入的非空字段；未选中的条目原样返回；无任何改动时返回同一个对象。
+WorldBook applyWorldBookBatchAttributes(
+  WorldBook book,
+  Set<String> entryIds, {
+  WorldBookInjectionPosition? position,
+  WorldBookInjectionRole? role,
+  int? priority,
+}) {
+  if (book.entries.isEmpty || entryIds.isEmpty) return book;
+  if (position == null && role == null && priority == null) return book;
+  var changed = false;
+  final nextEntries = <WorldBookEntry>[];
+  for (final entry in book.entries) {
+    if (!entryIds.contains(entry.id)) {
+      nextEntries.add(entry);
+      continue;
+    }
+    final nextPosition = position ?? entry.position;
+    final nextRole = role ?? entry.role;
+    final nextPriority = priority ?? entry.priority;
+    if (nextPosition == entry.position &&
+        nextRole == entry.role &&
+        nextPriority == entry.priority) {
+      nextEntries.add(entry);
+      continue;
+    }
+    changed = true;
+    nextEntries.add(entry.copyWith(
+      position: nextPosition,
+      role: nextRole,
+      priority: nextPriority,
+    ));
+  }
+  if (!changed) return book;
+  return book.copyWith(entries: nextEntries);
+}
